@@ -1,0 +1,144 @@
+// Run: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { strength, interval, SOUNDS } from './sound.js';
+import { wrap180, edgeAngle, judge, StillReader, StrokeCounter, Session, parseFrame, Simulator, orient, findMount, PoseReader, zeroFor, balance, steady } from './core.js';
+
+const rng = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const near = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} is not within ${e} of ${b}`);
+
+test('angle: stone tilt and half the wedge are removed on both sides', () => {
+  assert.deepEqual(edgeAngle(1.4 + 16.5, zeroFor(1.4), 3).side, 'A');
+  near(edgeAngle(1.4 + 16.5, zeroFor(1.4), 3).angle, 15, 1e-9);
+  near(edgeAngle(1.4 - 16.5, zeroFor(1.4), 3).angle, 15, 1e-9);
+  assert.equal(edgeAngle(1.4 - 16.5, zeroFor(1.4), 3).side, 'B');
+  near(edgeAngle(-175, zeroFor(170), 0).angle, 15, 1e-9);
+  near(wrap180(540), -180, 1e-9);
+});
+
+test('judge: limits belong to the band', () => {
+  assert.equal(judge(16, 15, 1), 'on');
+  assert.equal(judge(16.1, 15, 1), 'steep');
+  assert.equal(judge(13.9, 15, 1), 'shallow');
+});
+
+test('StillReader waits for stillness and averages across the wrap', () => {
+  const r = new StillReader();
+  let v = null;
+  for (let i = 0; i < 40; i++) v = r.push(i / 52, i * 0.5);
+  assert.equal(v, null);
+  for (let i = 40; i < 120; i++) v = r.push(i / 52, i % 2 ? 179.95 : -179.95);
+  near(Math.abs(v), 180, 0.1);
+});
+
+test('strokes: one per back-and-forth, at a held angle', () => {
+  const c = new StrokeCounter();
+  let n = 0;
+  for (let i = 0; i < 520; i++) {
+    const t = i / 52;
+    if (c.push(t, Math.sin((16 * Math.PI) / 180) + 0.25 * Math.sin(2 * Math.PI * t), 16)) n++;
+  }
+  near(n, 10, 1);
+});
+
+test('session: the simulated run gives plausible numbers for both sides', () => {
+  const sim = new Simulator(rng());
+  sim.setPose('sharpen');
+  const s = new Session({ zero: zeroFor(1.4), wedge: 3, target: 15, tolerance: 1.5 });
+  for (let i = 0; i < 52 * 64; i++) s.push(sim.t, sim.next(1 / 52));
+  const r = s.report();
+  near(r.mean, 15, 0.8);
+  assert.ok(r.inBand > 0.3 && r.inBand < 1, `inBand ${r.inBand}`);
+  near(r.A.strokes, 32, 6); near(r.B.strokes, 32, 6);
+  near(Object.values(r.bins).reduce((a, b) => a + b, 0), r.time, 1e-6);
+});
+
+test('session: a knife lying still collects no sharpening time', () => {
+  const s = new Session({ zero: zeroFor(0), wedge: 0, target: 15, tolerance: 1 });
+  for (let i = 0; i < 520; i++) s.push(i / 52, { roll: 15, pitch: 0, ay: Math.sin((15 * Math.PI) / 180) });
+  assert.equal(s.report().time, 0);
+});
+
+test('mounting: found for every way the chip can sit, and gives the true roll', () => {
+  const R = Math.PI / 180;
+  // What a chip turned by k quarters (and maybe upside down) reports for a housing pose.
+  const seen = (k, flip, roll, ay = 0) => {
+    const up = [0, Math.sin(roll * R), Math.cos(roll * R)];
+    const back = ([x, y]) => [[x, y], [-y, x], [-x, -y], [y, -x]][k];
+    const [x, y] = back(up), z = flip ? -up[2] : up[2], [ax, a] = back([0, up[1] + ay]);
+    return { index: 0, ax, ay: a, roll: Math.atan2(y, z) / R, pitch: Math.atan2(-x, Math.hypot(y, z)) / R };
+  };
+  for (const flip of [false, true]) for (const k of [0, 1, 2, 3]) {
+    const m = findMount(seen(k, flip, 2), seen(k, flip, 32));
+    assert.deepEqual(m, { turn: k, flip });
+    for (const roll of [16, -16]) near(orient(seen(k, flip, roll), m).roll, roll, 1e-9);
+    const c = new StrokeCounter();
+    let n = 0;
+    for (let i = 0; i < 520; i++) {
+      const s = orient(seen(k, flip, 16, 0.25 * Math.sin((2 * Math.PI * i) / 52)), m);
+      if (c.push(i / 52, s.ay, s.roll, s.pitch)) n++;
+    }
+    near(n, 10, 1);
+  }
+  assert.equal(findMount(seen(0, false, 0), seen(0, false, 4)), null, 'barely lifted');
+  const p = (roll, pitch) => ({ roll, pitch });
+  assert.equal(findMount(p(0, 0), p(25, 25)), null, 'lifted at a corner');
+});
+
+test('zero: a tilted stone counts the right way round when the tip turns', () => {
+  const offset = 0.8, tilt = 1.5, zero = zeroFor(offset + tilt, offset, true);
+  near(edgeAngle(offset + tilt + 16.5, zero, 3).angle, 15, 1e-9);
+  const other = edgeAngle(offset - tilt - 16.5, zero, 3);
+  assert.equal(other.side, 'B'); near(other.angle, 15, 1e-9);
+});
+
+test('PoseReader accepts a hand-held pose, not a moving one', () => {
+  const a = new PoseReader(), b = new PoseReader();
+  let still = null, moving = null;
+  for (let i = 0; i < 104; i++) {
+    still = a.push(i / 52, { roll: 30 + Math.sin(i / 5), pitch: 0 }) ?? still;
+    moving = b.push(i / 52, { roll: i / 2, pitch: 0 }) ?? moving;
+  }
+  near(still.roll, 30, 1.1); assert.equal(moving, null);
+});
+
+test('balance: names the side that is behind, ignores small gaps', () => {
+  assert.deepEqual([balance(60, 20).behind, balance(20, 60).behind, balance(60, 57).behind, balance(3, 0).behind], ['B', 'A', null, null]);
+  assert.equal(balance(0, 0).share, 0.5);
+  assert.equal(balance(60, 20).seconds, 40);
+});
+
+test('change of side: reported once, and not while the sensor is being moved over', () => {
+  const s = new Session({ zero: zeroFor(0), wedge: 0, target: 15, tolerance: 1 }), changes = [];
+  for (let i = 0; i < 52 * 12; i++) {
+    const t = i / 52;
+    // 4 s on the left face, 3 s of handling with wild poses, then the right face
+    const roll = t < 4 ? 15 : t < 7 ? (Math.floor(t * 5) * 77) % 360 - 180 : -15;
+    if (s.push(t, { roll, pitch: 0, ay: 0 }).changed) changes.push([Math.round(t), s.side]);
+  }
+  assert.deepEqual(changes, [[1, 'A'], [8, 'B']]);
+});
+
+test('parseFrame: reads samples and rejects short or foreign data', () => {
+  const v = new DataView(new ArrayBuffer(36));
+  v.setUint8(0, 0xfa); v.setUint8(1, 2); v.setUint16(2, 65535, true);
+  v.setInt16(4 + 2, 1000, true); v.setInt16(4 + 12, 1650, true); v.setInt16(20 + 12, -1650, true);
+  const f = parseFrame(v);
+  assert.deepEqual(f.map((x) => [x.index, x.roll]), [[65535, 16.5], [0, -16.5]]);
+  near(f[0].ay, 0.061, 1e-9);
+  assert.equal(parseFrame(new DataView(v.buffer, 0, 30)), null);
+  assert.equal(parseFrame(new DataView(new ArrayBuffer(12))), null);
+});
+
+test('sound: silent on target, then stronger and quicker on both sides', () => {
+  assert.equal(strength(0), 0);
+  for (const d of [1, 2, 3]) assert.ok(strength(d + 1) > strength(d));
+  assert.equal(strength(-2), strength(2)); assert.equal(strength(20), 1);
+  for (const k of Object.keys(SOUNDS)) assert.ok(interval(k, 4) < interval(k, 1) && interval(k, 4) > 0.1);
+});
+
+test('steady: ignores a wobble around the half, follows a real change', () => {
+  let shown = null;
+  const seen = [15.4, 15.6, 15.4, 15.6, 15.9, 15.2, 16.1].map((a) => (shown = steady(shown, a)));
+  assert.deepEqual(seen, [15, 15, 15, 15, 16, 15, 16]);
+});

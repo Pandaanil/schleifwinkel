@@ -1,0 +1,208 @@
+// Pure measuring logic: no DOM, no Bluetooth. Shared by the app and the tests.
+// Angles are in degrees, times in seconds, accelerations in g.
+
+export const wrap180 = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+
+/**
+ * Side A: the sensor looks up with the spine to the left of its arrow, so the LEFT face
+ * of the blade is on the stone (seen from the handle, edge down). Side B is the right face.
+ */
+export const SIDE_NAME = { A: 'Links', B: 'Rechts' };
+
+/**
+ * Zero for both sides. The stone's tilt adds to one reading and, if the tip points the
+ * other way after the change of side, subtracts from the other. offset is the sensor's own error.
+ */
+export const zeroFor = (roll, offset = 0, turns = false) => ({ A: roll, B: turns ? wrap180(2 * offset - roll) : roll });
+
+/**
+ * The sensor sits on the UPPER face of the blade, so it reads the angle between
+ * that face and the stone. The edge angle per side is measured to the blade's
+ * centre line, which lies half the wedge below the upper face.
+ */
+export function edgeAngle(roll, zero, wedge = 0) {
+  const a = wrap180(roll - zero.A), b = wrap180(roll - zero.B);
+  // Split half-way between both zeros, so neither side reads the other's.
+  const side = a + b >= 0 ? 'A' : 'B';
+  return { angle: Math.abs(side === 'A' ? a : b) - wedge / 2, side };
+}
+
+export function judge(angle, target, tolerance) {
+  const d = angle - target;
+  if (Math.abs(d) <= tolerance) return 'on';
+  return d > 0 ? 'steep' : 'shallow';
+}
+
+/** Averages the roll and only reports a value once it has been still. */
+export class StillReader {
+  constructor(seconds = 1, maxSpread = 0.3) { this.seconds = seconds; this.maxSpread = maxSpread; this.buf = []; }
+  push(t, roll) {
+    this.buf.push([t, roll]);
+    while (this.buf.length && t - this.buf[0][0] > this.seconds) this.buf.shift();
+    if (this.buf.length < 10 || t - this.buf[0][0] < this.seconds * 0.9) return null;
+    const ref = this.buf[0][1];
+    const v = this.buf.map(([, r]) => wrap180(r - ref));
+    if (Math.max(...v) - Math.min(...v) > this.maxSpread) return null;
+    return wrap180(ref + v.reduce((a, b) => a + b, 0) / v.length);
+  }
+}
+
+const RAD = Math.PI / 180;
+const upOf = ({ roll, pitch }) => [-Math.sin(pitch * RAD), Math.cos(pitch * RAD) * Math.sin(roll * RAD), Math.cos(pitch * RAD) * Math.cos(roll * RAD)];
+/** Quarter turns between the chip and the arrow on the housing. */
+const turned = (turn, x, y) => [[x, y], [y, -x], [-x, -y], [-y, x]][turn];
+
+/** Turns a sample from the chip's axes into the housing's: X to the tip, Y to the left. */
+export function orient(s, { turn = 0, flip = false } = {}) {
+  const u = upOf(s), [x, y] = turned(turn, u[0], u[1]), z = flip ? -u[2] : u[2];
+  const [ax, ay] = turned(turn, s.ax, s.ay);
+  return { ...s, ax, ay, roll: Math.atan2(y, z) / RAD, pitch: Math.atan2(-x, Math.hypot(y, z)) / RAD };
+}
+
+/** Finds the mounting from two poses: flat, then with the left long side lifted. */
+export function findMount(flat, lifted) {
+  const a = upOf(flat), b = upOf(lifted);
+  const lift = [0, 1, 2, 3].map((k) => turned(k, b[0] - a[0], b[1] - a[1])[1]);
+  const best = Math.max(...lift), turn = lift.indexOf(best);
+  // Between two axes, or barely lifted: better ask again than guess.
+  if (best < 0.17 || Math.abs(lift[(turn + 1) % 4]) > best / 2) return null;
+  return { turn, flip: a[2] < 0 };
+}
+
+/** Like StillReader, but for the whole pose and with a looser limit for a hand. */
+export class PoseReader {
+  constructor(seconds = 0.8, maxSpread = 0.04) { this.seconds = seconds; this.maxSpread = maxSpread; this.buf = []; }
+  push(t, s) {
+    this.buf.push([t, upOf(s), s]);
+    while (t - this.buf[0][0] > this.seconds) this.buf.shift();
+    if (this.buf.length < 10 || t - this.buf[0][0] < this.seconds * 0.9) return null;
+    for (const i of [0, 1, 2]) {
+      const v = this.buf.map(([, u]) => u[i]);
+      if (Math.max(...v) - Math.min(...v) > this.maxSpread) return null;
+    }
+    return s;
+  }
+}
+
+/** Whole degrees that do not flicker: they only move once the angle has clearly left them. */
+export function steady(shown, angle) {
+  return shown === null || Math.abs(angle - shown) > 0.7 ? Math.round(angle) : shown;
+}
+
+/** Counts one stroke per full back-and-forth, from acceleration across the blade. */
+export class StrokeCounter {
+  constructor(threshold = 0.08, minPeriod = 0.35) {
+    this.threshold = threshold; this.minPeriod = minPeriod; this.armed = false; this.last = -Infinity;
+  }
+  push(t, ay, roll, pitch = 0) {
+    const linear = ay - Math.sin(roll * RAD) * Math.cos(pitch * RAD);
+    if (linear < -this.threshold) this.armed = true;
+    if (this.armed && linear > this.threshold && t - this.last >= this.minPeriod) {
+      this.armed = false; this.last = t; return true;
+    }
+    return false;
+  }
+}
+
+const emptySide = () => ({ strokes: 0, time: 0, inBand: 0, sum: 0, sq: 0 });
+const PLAUSIBLE = [3, 45]; // degrees; outside this the knife is being handled, not sharpened
+
+/**
+ * Compares the seconds spent on target per side. Strokes would mislead: a long blade
+ * is sharpened in sections. Small differences are not worth a hint.
+ */
+export function balance(a, b) {
+  const gap = Math.abs(a - b), most = Math.max(a, b);
+  return { behind: gap > Math.max(5, most * 0.15) ? (a < b ? 'A' : 'B') : null, seconds: gap, share: a + b ? a / (a + b) : 0.5 };
+}
+
+/** Turns the sample stream into a live state and an end-of-session report. */
+export class Session {
+  constructor({ zero, wedge, target, tolerance }) {
+    Object.assign(this, { zero, wedge, target, tolerance });
+    this.sides = { A: emptySide(), B: emptySide() };
+    this.bins = {};
+    this.strokes = new StrokeCounter();
+    this.side = null; this.candidate = null; this.since = 0; this.t = null; this.shown = null; this.lastStroke = -Infinity;
+  }
+  push(t, s) {
+    const dt = this.t === null ? 0 : Math.min(0.25, Math.max(0, t - this.t));
+    this.t = t;
+    const { angle, side } = edgeAngle(s.roll, this.zero, this.wedge);
+    // A side only counts after half a second at a sharpening angle, so moving the
+    // sensor to the other face does not flicker.
+    const inRange = angle > PLAUSIBLE[0] && angle < PLAUSIBLE[1];
+    const next = inRange ? side : null;
+    if (next !== this.candidate) { this.candidate = next; this.since = t; }
+    const changed = next !== null && next !== this.side && t - this.since >= 0.5;
+    if (changed) this.side = next;
+    this.shown = this.shown === null ? angle : this.shown + (angle - this.shown) * Math.min(1, dt / 0.08);
+    const stroke = this.strokes.push(t, s.ay, s.roll, s.pitch);
+    if (stroke) this.lastStroke = t;
+    const working = inRange && this.side === side && t - this.lastStroke < 2;
+    if (working) {
+      const b = this.sides[side];
+      b.time += dt; b.sum += angle * dt; b.sq += angle * angle * dt;
+      if (Math.abs(angle - this.target) <= this.tolerance) b.inBand += dt;
+      if (stroke) b.strokes++;
+      const k = Math.round(angle * 2) / 2;
+      this.bins[k] = (this.bins[k] || 0) + dt;
+    }
+    return { angle: this.shown, side: this.side, state: judge(this.shown, this.target, this.tolerance), working, stroke, changed };
+  }
+  report() {
+    const { A, B } = this.sides;
+    const time = A.time + B.time;
+    const mean = time ? (A.sum + B.sum) / time : 0;
+    const one = (b) => ({ strokes: b.strokes, time: b.time, inBand: b.time ? b.inBand / b.time : 0, mean: b.time ? b.sum / b.time : 0 });
+    return {
+      time, mean, target: this.target, tolerance: this.tolerance,
+      inBand: time ? (A.inBand + B.inBand) / time : 0,
+      spread: time ? Math.sqrt(Math.max(0, (A.sq + B.sq) / time - mean * mean)) : 0,
+      A: one(A), B: one(B), bins: { ...this.bins },
+    };
+  }
+}
+
+/**
+ * Motion frame: 0xFA, count, index (u16 LE), then count * 16 bytes:
+ * ax ay az gx gy gz (i16, 0.061 mg and 8.75 mdps per count), roll, pitch (i16, 0.01 deg).
+ * Layout taken from the MIT-licensed AngleGenie SDK, copyright (c) 2026 Seattle Ultrasonics.
+ */
+export function parseFrame(view) {
+  if (view.byteLength < 4 || view.getUint8(0) !== 0xfa) return null;
+  const count = view.getUint8(1);
+  if (view.byteLength < 4 + 16 * count) return null;
+  const index = view.getUint16(2, true);
+  return Array.from({ length: count }, (_, k) => {
+    const at = (n) => view.getInt16(4 + 16 * k + 2 * n, true);
+    return { index: (index + k) & 0xffff, ax: at(0) * 0.000061, ay: at(1) * 0.000061, roll: at(6) / 100, pitch: at(7) / 100 };
+  });
+}
+
+/** Simulated knife, hand and stone. The stone is tilted on purpose, so zeroing matters. */
+export class Simulator {
+  constructor(rng = Math.random) {
+    this.rng = rng; this.stoneTilt = 1.4; this.pose = 'rest'; this.manual = null;
+    this.target = 15; this.wedge = 3; this.t = 0; this.wander = 0; this.start = 0;
+  }
+  setPose(pose) { this.pose = pose; this.start = this.t; }
+  next(dt) {
+    this.t += dt;
+    const noise = (this.rng() - 0.5) * 0.08;
+    const at = (roll, ay = 0) => ({ roll: wrap180(roll + noise), pitch: 0, ax: 0, ay: Math.sin(roll * RAD) + ay });
+    if (this.pose === 'stone' || this.pose === 'rest') return at(this.stoneTilt);
+    if (this.pose === 'flat') return at(this.stoneTilt + this.wedge);
+    if (this.pose === 'hold') return at(this.stoneTilt + this.manual + this.wedge / 2);
+    // Strokes: 1.1 per second, side changes every 16 s with a 1.2 s turn.
+    const phase = (this.t - this.start) % 32;
+    const dir = phase < 16 ? 1 : -1;
+    const into = phase % 16;
+    const w = 2 * Math.PI * 1.1 * this.t;
+    this.wander += (-this.wander * 0.7 + (this.rng() - 0.5) * 26) * dt;
+    let edge = this.manual ?? this.target + this.wander * 1.6 + 0.6 * Math.sin(w);
+    let ay = 0.25 * Math.sin(w);
+    if (into < 1.2 && this.manual === null) { edge = 60 - into * 35; ay = 0; }
+    return at(this.stoneTilt + dir * (edge + this.wedge / 2), ay);
+  }
+}
