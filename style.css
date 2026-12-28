@@ -133,3 +133,14 @@ dialog::backdrop{background:#0b131bb3}
 .sounds{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-block:16px}
 .sounds button[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--act-ink)}
 .used{margin-top:10px}
+
+/* measure */
+#measure .hero{margin-top:12px}
+.gauge .read{display:block;padding-bottom:4px}.gauge output{display:block;font-size:76px}.gauge p{min-height:46px;margin-top:6px}
+.gauge svg{max-width:460px;margin:auto}
+svg .base{stroke:var(--soft);stroke-width:2;stroke-dasharray:5 6;fill:none}svg .sweep{fill:var(--zone)}
+svg .ring{stroke:var(--line);stroke-width:1.6;fill:none}svg .goal-ring{stroke:var(--soft);stroke-width:2;fill:none}
+svg .bubble{fill:var(--steel);stroke:var(--steel-edge);stroke-width:1.5}svg .ok .bubble{fill:var(--on);stroke:var(--on)}
+#measureFacts:empty{display:none}#measureFacts{grid-template-columns:1fr 1fr}#measureFacts b{font-size:28px}
+#calibrate{margin-top:22px;border-bottom:1px solid var(--line)}
+#measure .dock{position:static}

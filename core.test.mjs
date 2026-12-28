@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strength, interval, SOUNDS } from './sound.js';
-import { wrap180, edgeAngle, judge, StillReader, StrokeCounter, Session, parseFrame, Simulator, orient, findMount, PoseReader, zeroFor, balance, steady } from './core.js';
+import { wrap180, edgeAngle, judge, StillReader, StrokeCounter, Session, parseFrame, Simulator, orient, findMount, PoseReader, zeroFor, balance, steady, upOf, unbias, findBias, upward, between, levelOf, perMetre, RestReader, Smoother } from './core.js';
 
 const rng = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} is not within ${e} of ${b}`);
@@ -141,4 +141,52 @@ test('steady: ignores a wobble around the half, follows a real change', () => {
   let shown = null;
   const seen = [15.4, 15.6, 15.4, 15.6, 15.9, 15.2, 16.1].map((a) => (shown = steady(shown, a)));
   assert.deepEqual(seen, [15, 15, 15, 15, 16, 15, 16]);
+});
+
+test('measure: half a turn finds the zero error, and the angle is then true at any tilt', () => {
+  const sim = new Simulator(() => 0.5), bias = findBias(upOf(sim.chip(1.2, -0.7)), upOf(sim.chip(-1.2, 0.7)));
+  near(bias[0], 0.021, 1e-4); near(bias[1], -0.014, 1e-4);
+  const flat = upward(sim.chip(1, 0), bias);
+  for (const a of [0.5, 45, 90, 135, 179]) near(between(flat, upward(sim.chip(1 + a, 0), bias)), a, 0.02);
+  // Zeroing alone is not enough: without the calibration a right angle reads wrong.
+  assert.ok(Math.abs(between(upward(sim.chip(0, 0)), upward(sim.chip(90, 0))) - 90) > 0.5);
+  assert.deepEqual(unbias([0, 0, 1], [0, 0]), [0, 0, 1]);
+});
+
+test('measure: a calibration that cannot be right is refused', () => {
+  assert.equal(findBias(upOf({ roll: 0, pitch: 0 }), upOf({ roll: 30, pitch: 0 })), null, 'not flat');
+  assert.equal(findBias(upOf({ roll: 6, pitch: 0 }), upOf({ roll: 6, pitch: 0 })), null, 'not turned on a slope');
+  assert.equal(findBias(upOf({ roll: 1, pitch: 0 }), upOf({ roll: 179, pitch: 0 })), null, 'turned upside down');
+});
+
+test('level: names the high end, in every mounting, lying, hanging and standing', () => {
+  // Pitch is negative when the arrow end is up, roll is positive when the left side is up.
+  const l = levelOf(upward({ roll: 2, pitch: -1 }));
+  near(l.arrow, 1, 0.01); near(l.left, 2, 0.01); near(l.off, Math.hypot(1, 2), 0.01); assert.equal(l.standing, false);
+  const under = levelOf(upward({ roll: 180, pitch: -1 })); near(under.arrow, 1, 0.01); near(under.off, 1, 0.01);
+  const wall = levelOf(upward({ roll: 88, pitch: 0 })); assert.equal(wall.standing, true); near(wall.lean, 2, 1e-6);
+  near(levelOf(upward({ roll: 0, pitch: -90 })).lean, 0, 1e-6);
+  near(levelOf(upward({ roll: 2, pitch: -1 }, [0, 0], { turn: 2 })).arrow, -1, 0.01);
+  near(perMetre(0.1), 1.745, 0.001); assert.ok(perMetre(-1) < 0);
+});
+
+test('RestReader: averages at rest, refuses a slow drift', () => {
+  const a = new RestReader(), b = new RestReader(); let still = null, drift = null;
+  for (let i = 0; i < 104; i++) {
+    still = a.push(i / 52, { roll: i % 2 ? 1.04 : 0.96, pitch: 0 }) ?? still;
+    drift = b.push(i / 52, { roll: i / 52, pitch: 0 }) ?? drift;
+  }
+  near(still[1], Math.sin(Math.PI / 180), 1e-4); assert.equal(drift, null);
+});
+
+test('steady: tenths hold still too', () => {
+  let shown = null;
+  assert.deepEqual([45.04, 45.06, 45.0, 45.2].map((a) => (shown = steady(shown, a, 0.1)).toFixed(1)), ['45.0', '45.0', '45.0', '45.2']);
+});
+
+test('Smoother: calms noise, but follows a move at once', () => {
+  const c = new Smoother(), up = (roll) => upOf({ roll, pitch: 0 }); let u;
+  for (let i = 0; i < 104; i++) u = c.push(i / 52, up(i % 2 ? 0.2 : -0.2));
+  assert.ok(between(u, up(0)) < 0.05);
+  near(between(c.push(2, up(90)), up(90)), 0, 1e-9);
 });

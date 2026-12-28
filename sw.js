@@ -1,6 +1,6 @@
 // Keeps the app usable without a network. The browser checks this file for changes itself.
-const CACHE = 'schleifwinkel-4';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'dial.js', 'sensor.js', 'sound.js',
+const CACHE = 'schleifwinkel-5';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'dial.js', 'measure.js', 'sensor.js', 'sound.js',
   'archivo.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

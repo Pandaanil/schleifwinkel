@@ -48,7 +48,7 @@ export class StillReader {
 }
 
 const RAD = Math.PI / 180;
-const upOf = ({ roll, pitch }) => [-Math.sin(pitch * RAD), Math.cos(pitch * RAD) * Math.sin(roll * RAD), Math.cos(pitch * RAD) * Math.cos(roll * RAD)];
+export const upOf = ({ roll, pitch }) => [-Math.sin(pitch * RAD), Math.cos(pitch * RAD) * Math.sin(roll * RAD), Math.cos(pitch * RAD) * Math.cos(roll * RAD)];
 /** Quarter turns between the chip and the arrow on the housing. */
 const turned = (turn, x, y) => [[x, y], [y, -x], [-x, -y], [-y, x]][turn];
 
@@ -69,6 +69,75 @@ export function findMount(flat, lifted) {
   return { turn, flip: a[2] < 0 };
 }
 
+// ---- Measure: angle gauge and level ----
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
+
+/**
+ * Removes the chip's zero error along X and Y (in g; the firmware learns Z by itself).
+ * The sensor sends only the direction of up + bias, so its length is solved for first.
+ */
+export function unbias(u, bias) {
+  const b = [...bias, 0], along = dot(u, b), size = along + Math.sqrt(along * along + 1 - dot(b, b));
+  return u.map((x, i) => size * x - b[i]);
+}
+
+/** The zero error from two flat poses, the second turned by half a turn. Null if they cannot be right. */
+export function findBias(a, b) {
+  const across = (u) => Math.hypot(u[0], u[1]), bias = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  // 0.08 g is twice the typical error in the datasheet; 0.17 is about 10 degrees.
+  return across(a) > 0.17 || across(b) > 0.17 || a[2] * b[2] < 0 || Math.hypot(...bias) > 0.08 ? null : bias;
+}
+
+/** Direction of up in the housing's axes: X to the arrow, Y to its left, Z out of the lid. */
+export function upward(chip, bias = [0, 0], { turn = 0, flip = false } = {}) {
+  const u = unbias(upOf(chip), bias);
+  return [...turned(turn, u[0], u[1]), flip ? -u[2] : u[2]];
+}
+
+/** Angle between two poses, 0 to 180 degrees, whichever way the sensor was tilted. */
+export function between(a, b) {
+  const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  return Math.atan2(Math.hypot(...c), dot(a, b)) / RAD;
+}
+
+/**
+ * Lying (or hanging under something): arrow and left say how far that end is too high.
+ * Standing: lean says how far the face is off plumb, positive when the lid looks upwards.
+ */
+export function levelOf(u) {
+  const up = (x) => Math.asin(Math.max(-1, Math.min(1, x))) / RAD;
+  if (Math.abs(u[2]) < Math.SQRT1_2) return { standing: true, lean: up(u[2]), off: Math.abs(up(u[2])) };
+  return { standing: false, arrow: up(u[0]), left: up(u[1]), off: Math.atan2(Math.hypot(u[0], u[1]), Math.abs(u[2])) / RAD };
+}
+
+export const perMetre = (degrees) => 1000 * Math.tan(degrees * RAD);
+
+/** Calms the direction of up, so tenths can be read. */
+export class Smoother {
+  constructor(seconds = 0.3) { this.seconds = seconds; this.u = null; this.t = null; }
+  push(t, u) {
+    // A real move passes straight through, or its last tenths would trickle in for seconds.
+    const moved = !this.u || Math.hypot(...u.map((x, i) => x - this.u[i])) > 0.02;
+    const k = moved ? 1 : Math.min(1, Math.max(0, t - this.t) / this.seconds);
+    this.t = t;
+    return (this.u = unit((this.u ?? u).map((x, i) => x + (u[i] - x) * k)));
+  }
+}
+
+/** Averages the pose once the sensor has lain truly still, for a calibration. */
+export class RestReader {
+  constructor(seconds = 1.5, maxSpread = 0.004) { this.seconds = seconds; this.maxSpread = maxSpread; this.buf = []; }
+  push(t, s) {
+    this.buf.push([t, upOf(s)]);
+    while (t - this.buf[0][0] > this.seconds) this.buf.shift();
+    if (this.buf.length < 10 || t - this.buf[0][0] < this.seconds * 0.9) return null;
+    const axis = [0, 1, 2].map((i) => this.buf.map(([, u]) => u[i]));
+    if (axis.some((v) => Math.max(...v) - Math.min(...v) > this.maxSpread)) return null;
+    return unit(axis.map((v) => v.reduce((a, b) => a + b, 0)));
+  }
+}
+
 /** Like StillReader, but for the whole pose and with a looser limit for a hand. */
 export class PoseReader {
   constructor(seconds = 0.8, maxSpread = 0.04) { this.seconds = seconds; this.maxSpread = maxSpread; this.buf = []; }
@@ -85,8 +154,8 @@ export class PoseReader {
 }
 
 /** Whole degrees that do not flicker: they only move once the angle has clearly left them. */
-export function steady(shown, angle) {
-  return shown === null || Math.abs(angle - shown) > 0.7 ? Math.round(angle) : shown;
+export function steady(shown, angle, step = 1) {
+  return shown === null || Math.abs(angle - shown) > 0.7 * step ? Math.round(angle / step) * step : shown;
 }
 
 /** Counts one stroke per full back-and-forth, from acceleration across the blade. */
@@ -180,16 +249,36 @@ export function parseFrame(view) {
   });
 }
 
+const SIM_BIAS = [0.021, -0.014]; // g, a plausible chip
+/** Simulated poses for Measure: [roll, pitch] after so many seconds. */
+const MEASURING = {
+  table: () => [0.6, -0.3],
+  turned: () => [-0.6, 0.3], // the same table with the arrow the other way round
+  // From the table onto a saw blade that somebody then tilts towards 45 degrees.
+  blade: (t) => [t < 1.2 ? 0.6 : 45 + 6 * Math.exp(-(t - 1.2) / 2.5), -0.3],
+  // Somebody turns the feet until it is level, over and over.
+  feet: (t) => { const k = Math.min(1, (t % 16) / 9); return [2.2 * (1 - k), -1.4 * (1 - Math.min(1, k * 1.6))]; },
+};
+
 /** Simulated knife, hand and stone. The stone is tilted on purpose, so zeroing matters. */
 export class Simulator {
   constructor(rng = Math.random) {
     this.rng = rng; this.stoneTilt = 1.4; this.pose = 'rest'; this.manual = null;
     this.target = 15; this.wedge = 3; this.t = 0; this.wander = 0; this.start = 0;
   }
+  /** What a chip with a zero error reports for a true pose. */
+  chip(roll, pitch) {
+    const u = upOf({ roll, pitch }).map((x, i) => x + (SIM_BIAS[i] ?? 0));
+    return { roll: Math.atan2(u[1], u[2]) / RAD, pitch: Math.atan2(-u[0], Math.hypot(u[1], u[2])) / RAD, ax: u[0], ay: u[1] };
+  }
   setPose(pose) { this.pose = pose; this.start = this.t; }
   next(dt) {
     this.t += dt;
     const noise = (this.rng() - 0.5) * 0.08;
+    if (this.pose in MEASURING) {
+      const [roll, pitch] = MEASURING[this.pose](this.t - this.start);
+      return this.chip(roll + noise, pitch + noise / 2);
+    }
     const at = (roll, ay = 0) => ({ roll: wrap180(roll + noise), pitch: 0, ax: 0, ay: Math.sin(roll * RAD) + ay });
     if (this.pose === 'stone' || this.pose === 'rest') return at(this.stoneTilt);
     if (this.pose === 'flat') return at(this.stoneTilt + this.wedge);
