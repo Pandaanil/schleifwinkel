@@ -1,7 +1,8 @@
-import { edgeAngle, zeroFor, StillReader, PoseReader, Session, Simulator, orient, findMount, balance, wrap180, judge, steady } from './core.js';
+import { edgeAngle, zeroFor, StillReader, PoseReader, Session, Simulator, orient, findMount, balance, wrap180, judge, steady, RestReader } from './core.js';
 import * as sensor from './sensor.js';
 import { SOUNDS, startSound, setSound, tone, tryOut, stopTry, chime, even, alarm } from './sound.js';
 import { Dial, edgePicture } from './dial.js';
+import { Measure } from './measure.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -25,7 +26,7 @@ let knives = english(load('sw-knives', [
 ]), 'name');
 let log = english(load('sw-log', []), 'knife');
 // mount: how the chip sits in the housing. offset: its own error. turns: the tip changes direction with the side.
-const set = { knife: 'k1', tol: 1.5, sound: true, kind: 'pluck', volume: 0.6, mount: null, offset: 0, turns: false, ...load('sw-set', {}) };
+const set = { knife: 'k1', tol: 1.5, sound: true, kind: 'pluck', volume: 0.6, mount: null, offset: 0, turns: false, bias: null, tight: 0.2, ...load('sw-set', {}) };
 const keep = () => save('sw-set', set);
 const keepKnives = () => save('sw-knives', knives);
 const knife = () => knives.find((k) => k.id === set.knife) ?? knives[0];
@@ -36,6 +37,7 @@ let source = null; // null, 'demo' or 'sensor'
 let link = 'off', battery = null, version = null, drop = null;
 let last = null, zero = null, dirty = true;
 let session = null, live = null, shown = null, wasBehind = null, paused = false, blind = false, startedAt = 0;
+let tab = 'grind';
 let waiting = null; // { reader, done } while a pose is being read
 const dial = new Dial($('dial')), liveDial = new Dial($('liveDial'));
 
@@ -51,6 +53,7 @@ function sample(t, chip) {
     live = session.push(t, s);
     if (live.changed && set.sound && !blind && Object.values(session.sides).some((b) => b.time > 3)) chime();
   }
+  if (tab === 'measure') measure.push(t, chip);
   dirty = true;
 }
 let prev = performance.now(), debt = 0;
@@ -59,7 +62,7 @@ function tick(now) {
   debt = source === 'demo' ? debt + Math.min(0.1, (now - prev) / 1000) : 0;
   prev = now;
   for (; debt >= 1 / 52; debt -= 1 / 52) sample(sim.t, sim.next(1 / 52));
-  if (dirty) { dirty = false; session ? drawLive() : drawIdle(); }
+  if (dirty) { dirty = false; session ? drawLive() : tab === 'measure' ? measure.draw() : drawIdle(); }
   requestAnimationFrame(tick);
 }
 /** Reads the roll once it is still. simPose is what the simulated hand does meanwhile. */
@@ -91,6 +94,7 @@ function controls() {
   $('alt').textContent = source ? 'Zero again' : 'Try it';
   $('link').dataset.s = source === 'sensor' ? link : 'off';
   $('link').querySelector('span').textContent = source === 'demo' ? 'Demo' : source !== 'sensor' ? 'No sensor' : link === 'lost' ? 'Searching' : battery === null ? 'Connected' : `Battery ${battery}%`;
+  measure.controls();
   sim.target = k.target; sim.wedge = k.wedge;
   dirty = true;
 }
@@ -106,11 +110,17 @@ function zeroNow() {
 }
 $('go').onclick = () => { if (!source) sensor.supported() ? connect() : demo(); else if (zero === null) zeroNow(); else begin(); };
 $('alt').onclick = () => (source ? zeroNow() : demo());
-function demo() { source = 'demo'; zero = null; waiting = null; sim.setPose('rest'); controls(); }
+function demo() { source = 'demo'; zero = null; waiting = null; sim.setPose('rest'); measure.reset(); controls(); }
 
 // ---- sharpening ----
 let lock = null;
-async function stayAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed or battery saver */ } }
+const needsScreen = () => Boolean(session) || (tab === 'measure' && source !== null);
+async function stayAwake() {
+  if (lock && !lock.released) return;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed or battery saver */ }
+  if (!needsScreen()) letSleep(); // left while the request was running
+}
+function letSleep() { lock?.release().catch(() => {}); lock = null; }
 function begin() {
   startSound(); waiting = null; paused = false; live = shown = wasBehind = null; startedAt = Date.now();
   session = new Session({ zero, wedge: knife().wedge, target: knife().target, tolerance: set.tol });
@@ -156,7 +166,7 @@ $('mute').onclick = $('soundPick').onclick = () => {
 };
 $('end').onclick = () => {
   const r = store();
-  session = live = shown = null; stopTry(); tone(0); lock?.release().catch(() => {}); lock = null;
+  session = live = shown = null; stopTry(); tone(0); letSleep();
   sim.setPose('rest'); $('live').hidden = true; controls(); report(r); show('report');
 };
 /** Saves the running session. Called again for the same one, it replaces the entry. */
@@ -167,9 +177,9 @@ function store() {
   return r;
 }
 document.addEventListener('visibilitychange', () => {
-  if (!session) return;
+  if (!document.hidden) { if (needsScreen()) stayAwake(); return; }
   // The phone may end a hidden page without notice.
-  if (document.hidden) { tone(0); store(); } else stayAwake();
+  if (session) { tone(0); store(); }
 });
 
 // ---- sensor ----
@@ -181,13 +191,13 @@ async function connect() {
     onState: (s) => {
       if (session && set.sound && link === 'on' && s !== 'on') alarm();
       link = s;
-      if (s === 'off') { source = null; drop = null; battery = null; version = null; waiting = null; last = null; if (!session) zero = null; }
+      if (s === 'off') { source = null; drop = null; battery = null; version = null; waiting = null; last = null; if (!session) zero = null; measure.reset(); }
       controls();
     },
   };
   try {
     startSound();
-    const old = source; source = 'sensor'; zero = null; waiting = null;
+    const old = source; source = 'sensor'; zero = null; waiting = null; measure.reset();
     try { drop = await sensor.connect(events); } catch (e) { source = old; throw e; }
     controls();
     if (!set.mount) setup();
@@ -202,7 +212,7 @@ async function connect() {
 let onSheet = null;
 function sheet(html, click) { $('sheetBody').innerHTML = html; onSheet = click; if (!$('sheet').open) $('sheet').showModal(); }
 function closeSheet() { $('sheet').close(); }
-$('sheet').onclose = () => { if (waiting?.pose) waiting = null; onSheet = null; stopTry(); controls(); };
+$('sheet').onclose = () => { if (waiting?.pose) waiting = null; onSheet = null; stopTry(); measure.pose(); controls(); };
 $('sheet').onclick = (e) => {
   if (e.target === $('sheet')) return closeSheet();
   const b = e.target.closest('button'); if (b?.dataset.do === 'close') closeSheet(); else if (b) onSheet?.(b);
@@ -385,17 +395,27 @@ function logPage() {
 }
 $('logBody').onclick = (e) => { const b = e.target.closest('[data-at]'); if (b) { report(log.find((r) => String(r.at) === b.dataset.at)); show('report'); } };
 
+// ---- measure ----
+const measure = new Measure({
+  $, set, keep, sheet, closeSheet, seek, pressed, even,
+  start: () => { startSound(); sensor.supported() ? connect() : demo(); }, demo,
+  state: () => ({ source, link }),
+  pose: (name) => { if (tab === 'measure') sim.setPose(name); },
+  rest: (done) => { waiting = { reader: new RestReader(), pose: true, done }; },
+});
+
 // ---- pages ----
-let tab = 'grind';
 function show(to) {
   if (to !== tab) { waiting = null; if (tab === 'train') quiz = null; sim.setPose('rest'); }
   tab = to;
-  for (const id of ['grind', 'knifePage', 'train', 'log', 'report']) $(id).hidden = id !== to;
+  if (to === 'measure') measure.enter();
+  for (const id of ['grind', 'measure', 'knifePage', 'train', 'log', 'report']) $(id).hidden = id !== to;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === (to === 'report' ? 'log' : to)));
   if (to === 'knifePage') knifePage(); if (to === 'train') trainPage(); if (to === 'log') logPage();
+  needsScreen() ? stayAwake() : letSleep();
   controls(); scrollTo(0, 0);
 }
-document.querySelector('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); };
+document.querySelector('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { startSound(); show(b.dataset.tab); } };
 setSound(set.kind, set.volume); show('grind'); requestAnimationFrame(tick);
 
 // Installable and usable offline when it runs on its own address. Not inside a preview frame.
