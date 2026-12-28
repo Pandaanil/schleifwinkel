@@ -7,7 +7,7 @@ export const wrap180 = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
  * Side A: the sensor looks up with the spine to the left of its arrow, so the LEFT face
  * of the blade is on the stone (seen from the handle, edge down). Side B is the right face.
  */
-export const SIDE_NAME = { A: 'Links', B: 'Rechts' };
+export const SIDE_NAME = { A: 'Left', B: 'Right' };
 
 /**
  * Zero for both sides. The stone's tilt adds to one reading and, if the tip points the

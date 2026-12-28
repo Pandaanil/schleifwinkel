@@ -1,6 +1,6 @@
 // Silence means on target. Off target, every sound gets stronger with the error; high means
 // too steep, low too shallow. The person picks the sound and its volume.
-export const SOUNDS = { pluck: 'Zupfen', wood: 'Holz', warm: 'Warm', water: 'Rauschen' };
+export const SOUNDS = { pluck: 'Pluck', wood: 'Wood', warm: 'Warm', water: 'Water' };
 const FULL_AT = 4; // degrees outside the tolerance
 const PATIENCE = 0.4; // s; a shorter wobble stays silent
 

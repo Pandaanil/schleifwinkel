@@ -1,8 +1,8 @@
 {
-  "name": "Schleifwinkel",
-  "short_name": "Schleifwinkel",
-  "description": "Winkel beim Messerschleifen live anzeigen",
-  "lang": "de",
+  "name": "Tilty",
+  "short_name": "Tilty",
+  "description": "Live angle while you sharpen a knife",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

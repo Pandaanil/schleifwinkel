@@ -1,11 +1,11 @@
-# Schleifwinkel app
+# Tilty
 
 Status: 2026-12-27 · tested in desktop Chrome with a simulated sensor and a simulated Bluetooth link, **never with the real sensor**.
 **Next:** connect the real board, then sharpen with it and check stroke count, change of side and sound.
 
 - `core.js` measuring logic (angle, mounting, zero, sides, strokes, balance, report, frame parser, simulator), no DOM
 - `sensor.js` Web Bluetooth link with reconnect; its UUIDs are our own and the firmware must match them
-- `app.js`, `index.html`, `style.css` user interface (German) · `dial.js` protractor drawing · `sound.js` tones
+- `app.js`, `index.html`, `style.css` user interface (English) · `dial.js` protractor drawing · `sound.js` tones
 - `sw.js`, `manifest.webmanifest` make it installable and usable offline. **Raise `CACHE` in `sw.js` with every release**, or phones keep the old files.
 - Test: `node --test` · Run: serve this folder on `localhost` or HTTPS, not from `file://`
 
