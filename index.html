@@ -1,47 +1,47 @@
 <!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Schleifwinkel</title>
-<meta name="description" content="Winkel beim Messerschleifen live anzeigen">
-<meta name="claude:search" content="German-language knife sharpening coach for a self-built angle sensor. Live edge angle on a protractor, tone and full-screen colours for on target, too steep and too shallow, balance between both blade sides, reports, history, angle training. Runs without a sensor on simulated values.">
+<title>Edge Angle</title>
+<meta name="description" content="Live angle while you sharpen a knife">
+<meta name="claude:search" content="Knife sharpening coach for a self-built angle sensor. Live edge angle on a protractor, tone and full-screen colours for on target, too steep and too shallow, balance between both blade sides, reports, history, angle training. Runs without a sensor on simulated values.">
 <meta name="theme-color" content="#16222e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head><body>
-<header class="bar"><h1>Schleifwinkel</h1><button id="link" class="link"><i></i><span></span></button></header>
+<header class="bar"><h1>Edge Angle</h1><button id="link" class="link"><i></i><span></span></button></header>
 
 <main>
 <section id="grind">
-  <div class="hero"><div class="read"><output id="num"></output><p id="say" role="status"></p></div><svg id="dial" role="img" aria-label="Klinge auf dem Schleifstein mit Winkelskala"></svg></div>
-  <h2 class="label">Messer</h2><div id="knives" class="chips"></div>
-  <h2 class="label">Winkel pro Seite</h2><div class="stepper"><button id="less" aria-label="Winkel kleiner">−</button><output id="goal"></output><button id="more" aria-label="Winkel größer">+</button></div>
-  <h2 class="label">Toleranz</h2><div id="tols" class="segment"></div>
-  <label class="switch"><input id="blind" type="checkbox"><span><b>Blindtest</b>Winkel, Farbe und Ton bleiben aus. Wie gut du lagst, zeigt der Bericht.</span></label>
+  <div class="hero"><div class="read"><output id="num"></output><p id="say" role="status"></p></div><svg id="dial" role="img" aria-label="Blade on the sharpening stone with an angle scale"></svg></div>
+  <h2 class="label">Knife</h2><div id="knives" class="chips"></div>
+  <h2 class="label">Angle per side</h2><div class="stepper"><button id="less" aria-label="Smaller angle">−</button><output id="goal"></output><button id="more" aria-label="Larger angle">+</button></div>
+  <h2 class="label">Tolerance</h2><div id="tols" class="segment"></div>
+  <label class="switch"><input id="blind" type="checkbox"><span><b>Blind test</b>Angle, colour and sound stay off. The report shows how well you did.</span></label>
   <button id="soundPick" class="open"></button>
   <div class="dock"><button id="go" class="main"></button><button id="alt"></button></div>
 </section>
 
-<section id="knifePage" hidden><h2>Messer</h2><p class="soft">Der Zielwinkel gilt pro Seite. Den Keil der Klinge zieht die App zur Hälfte ab, deshalb lohnt sich das Messen.</p><div id="knifeList"></div><button id="addKnife" class="main">Messer hinzufügen</button></section>
+<section id="knifePage" hidden><h2>Knives</h2><p class="soft">The target angle is per side. The wedge is the taper of the blade. The app subtracts half of it, so it is worth measuring.</p><div id="knifeList"></div><button id="addKnife" class="main">Add knife</button></section>
 
-<section id="train" hidden><h2>Winkel üben</h2><div id="trainBody"></div></section>
+<section id="train" hidden><h2>Practise angles</h2><div id="trainBody"></div></section>
 
-<section id="log" hidden><h2>Verlauf</h2><div id="logBody"></div></section>
+<section id="log" hidden><h2>History</h2><div id="logBody"></div></section>
 <section id="report" hidden></section>
 </main>
 
-<nav class="tabs" aria-label="Bereiche">
-  <button data-tab="grind"><svg viewBox="0 0 24 24"><path d="M3 19h18M4 16 20 7l1 3L7 16z"/></svg>Schleifen</button>
-  <button data-tab="knifePage"><svg viewBox="0 0 24 24"><path d="M3 13h11v3H8c-3 0-5-1-5-3zM14 12.500h7v3h-7z"/></svg>Messer</button>
-  <button data-tab="train"><svg viewBox="0 0 24 24"><path d="M4 19h16M4 19 17 6M12 19a8 8 0 0 0-2.400-5.600"/></svg>Üben</button>
-  <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>Verlauf</button>
+<nav class="tabs" aria-label="Sections">
+  <button data-tab="grind"><svg viewBox="0 0 24 24"><path d="M3 19h18M4 16 20 7l1 3L7 16z"/></svg>Sharpen</button>
+  <button data-tab="knifePage"><svg viewBox="0 0 24 24"><path d="M3 13h11v3H8c-3 0-5-1-5-3zM14 12.500h7v3h-7z"/></svg>Knives</button>
+  <button data-tab="train"><svg viewBox="0 0 24 24"><path d="M4 19h16M4 19 17 6M12 19a8 8 0 0 0-2.400-5.600"/></svg>Practice</button>
+  <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>History</button>
 </nav>
 
 <div id="live" hidden>
   <div class="top"><span id="liveKnife"></span><span id="liveClock"></span></div>
   <div class="read"><p id="liveSide"></p><output id="liveNum"></output><p id="liveSay" role="status"></p><p id="hint"></p></div>
-  <svg id="liveDial" role="img" aria-label="Klinge auf dem Schleifstein mit Winkelskala"></svg>
-  <div class="tools"><button id="mute">Ton</button><button id="pause"></button><button id="end" class="main">Fertig</button></div>
+  <svg id="liveDial" role="img" aria-label="Blade on the sharpening stone with an angle scale"></svg>
+  <div class="tools"><button id="mute">Sound</button><button id="pause"></button><button id="end" class="main">Done</button></div>
 </div>
 
 <dialog id="sheet"><div id="sheetBody" tabindex="-1" autofocus></div></dialog>

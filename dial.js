@@ -43,5 +43,5 @@ export class Dial {
 export function edgePicture(a, b) {
   const most = Math.max(a, b, 1e-6), len = 118;
   const face = (dir, v) => { const k = (v / most) * len, w = 0.27; return `<path class="done" d="M${f(150 + dir * 3)} ${f(150 - 3)}L${f(150 + dir * (3 + k * w))} ${f(147 - k * 0.96)}"/>`; };
-  return `<svg class="edge" viewBox="0 0 300 160" role="img" aria-label="Schneide von vorn, links und rechts nach Zeit im Ziel gefärbt"><path class="steel" d="M150 150L116 28V10H184V28Z"/>${face(-1, a)}${face(1, b)}</svg>`;
+  return `<svg class="edge" viewBox="0 0 300 160" role="img" aria-label="Edge from the front, left and right coloured by time on target"><path class="steel" d="M150 150L116 28V10H184V28Z"/>${face(-1, a)}${face(1, b)}</svg>`;
 }

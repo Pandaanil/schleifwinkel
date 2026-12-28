@@ -5,22 +5,25 @@ import { Dial, edgePicture } from './dial.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const de = (n, d = 1) => n.toFixed(d).replace('.', ',');
-const deg = (n) => `${de(n, n % 1 ? 1 : 0)}°`;
-const pct = (x) => `${Math.round(x * 100)} %`;
+const dec = (n, d = 1) => n.toFixed(d);
+const deg = (n) => `${dec(n, n % 1 ? 1 : 0)}°`;
+const pct = (x) => `${Math.round(x * 100)}%`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const day = (at) => new Date(at).toLocaleDateString('de-DE', { dateStyle: 'medium' });
-const SIDE = { A: 'Linke Seite', B: 'Rechte Seite' };
+const day = (at) => new Date(at).toLocaleDateString('en-GB', { dateStyle: 'medium' });
+const SIDE = { A: 'Left side', B: 'Right side' };
 
 // ---- saved data ----
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: works until reload */ } };
-let knives = load('sw-knives', [
-  { id: 'k1', name: 'Kochmesser', target: 15, wedge: 3 },
+// Names the German version of this app gave by itself. Knives the person named stay as they are.
+const GERMAN = { Kochmesser: 'Chef’s knife', Taschenmesser: 'Pocket knife', 'Neues Messer': 'New knife' };
+const english = (list, key) => list.map((x) => ({ ...x, [key]: GERMAN[x[key]] ?? x[key] }));
+let knives = english(load('sw-knives', [
+  { id: 'k1', name: 'Chef’s knife', target: 15, wedge: 3 },
   { id: 'k2', name: 'Santoku', target: 12, wedge: 2.4 },
-  { id: 'k3', name: 'Taschenmesser', target: 20, wedge: 4 },
-]);
-let log = load('sw-log', []);
+  { id: 'k3', name: 'Pocket knife', target: 20, wedge: 4 },
+]), 'name');
+let log = english(load('sw-log', []), 'knife');
 // mount: how the chip sits in the housing. offset: its own error. turns: the tip changes direction with the side.
 const set = { knife: 'k1', tol: 1.5, sound: true, kind: 'pluck', volume: 0.6, mount: null, offset: 0, turns: false, ...load('sw-set', {}) };
 const keep = () => save('sw-set', set);
@@ -68,26 +71,26 @@ const pressed = (on) => `aria-pressed="${on}"`;
 function drawIdle() {
   const k = knife(), e = last && edgeAngle(last.roll, zero ?? { A: 0, B: 0 });
   $('num').textContent = e && zero ? `${shown = steady(shown, Math.min(99, e.angle))}°` : '';
-  $('say').textContent = !source ? 'Verbinde den Sensor oder probiere die App ohne ihn aus.'
-    : link === 'lost' && source === 'sensor' ? 'Verbindung weg. Ich suche den Sensor. Drück seine Taste, falls er schläft.'
-    : waiting ? 'Ruhig liegen lassen …'
-    : zero === null ? 'Leg den Sensor auf den nassen Stein. Der Pfeil zeigt dorthin, wo gleich die Messerspitze ist.'
-    : 'Genullt. Setz den Sensor nah am Klingenrücken auf, Pfeil zur Spitze.';
+  $('say').textContent = !source ? 'Connect the sensor, or try the app without it.'
+    : link === 'lost' && source === 'sensor' ? 'Connection lost. Looking for the sensor. Press its button in case it is asleep.'
+    : waiting ? 'Keep it still …'
+    : zero === null ? 'Lay the sensor on the wet stone. The arrow points to where the tip of the knife will be.'
+    : 'Zeroed. Put the sensor on the blade close to the spine, arrow towards the tip.';
   dial.draw({ angle: e && zero ? e.angle : k.target, side: e && zero && e.angle > 3 ? e.side : 'A', band: [k.target - set.tol, k.target + set.tol] });
 }
 function controls() {
   const k = knife(); set.knife = k.id;
-  $('knives').innerHTML = knives.map((x) => `<button data-v="${esc(x.id)}" ${pressed(x === k)}>${esc(x.name)}<small>${x.used ? 'zuletzt ' : ''}${deg(x.target)}</small></button>`).join('');
+  $('knives').innerHTML = knives.map((x) => `<button data-v="${esc(x.id)}" ${pressed(x === k)}>${esc(x.name)}<small>${x.used ? 'last ' : ''}${deg(x.target)}</small></button>`).join('');
   $('goal').textContent = deg(k.target); $('less').disabled = k.target <= 8; $('more').disabled = k.target >= 35;
-  $('soundPick').innerHTML = `<span><b>Ton</b><small>${set.sound ? `${SOUNDS[set.kind]}, Lautstärke ${pct(set.volume)}` : 'aus'}</small></span><span>Ändern</span>`;
+  $('soundPick').innerHTML = `<span><b>Sound</b><small>${set.sound ? `${SOUNDS[set.kind]}, volume ${pct(set.volume)}` : 'off'}</small></span><span>Change</span>`;
   $('tols').innerHTML = [0.5, 1, 1.5, 2, 3].map((v) => `<button data-v="${v}" ${pressed(v === set.tol)}>± ${deg(v)}</button>`).join('');
   $('blind').checked = blind;
-  $('go').textContent = !source ? (sensor.supported() ? 'Sensor verbinden' : 'Ohne Sensor ausprobieren') : zero === null ? 'Auf dem Stein nullen' : 'Schleifen starten';
+  $('go').textContent = !source ? (sensor.supported() ? 'Connect sensor' : 'Try without a sensor') : zero === null ? 'Zero on the stone' : 'Start sharpening';
   $('go').disabled = Boolean(waiting) || (source === 'sensor' && link !== 'on');
   $('alt').hidden = source ? zero === null : !sensor.supported();
-  $('alt').textContent = source ? 'Neu nullen' : 'Ausprobieren';
+  $('alt').textContent = source ? 'Zero again' : 'Try it';
   $('link').dataset.s = source === 'sensor' ? link : 'off';
-  $('link').querySelector('span').textContent = source === 'demo' ? 'Demo' : source !== 'sensor' ? 'Kein Sensor' : link === 'lost' ? 'Suche Sensor' : battery === null ? 'Verbunden' : `Akku ${battery} %`;
+  $('link').querySelector('span').textContent = source === 'demo' ? 'Demo' : source !== 'sensor' ? 'No sensor' : link === 'lost' ? 'Searching' : battery === null ? 'Connected' : `Battery ${battery}%`;
   sim.target = k.target; sim.wedge = k.wedge;
   dirty = true;
 }
@@ -115,11 +118,11 @@ function begin() {
   $('live').hidden = false; $('end').focus(); stayAwake(); tools();
 }
 function tools() {
-  $('pause').textContent = paused ? 'Weiter' : 'Pause';
-  $('liveKnife').textContent = `${knife().name}, Ziel ${deg(knife().target)} ± ${deg(set.tol)}`;
+  $('pause').textContent = paused ? 'Resume' : 'Pause';
+  $('liveKnife').textContent = `${knife().name}, target ${deg(knife().target)} ± ${deg(set.tol)}`;
   dirty = true;
 }
-const SAY = { on: 'Im Ziel', steep: 'Rücken senken', shallow: 'Rücken heben' };
+const SAY = { on: 'On target', steep: 'Lower the spine', shallow: 'Raise the spine' };
 function drawLive() {
   const k = knife(), gone = source !== 'demo' && link !== 'on', on = live?.working && !paused && !gone, hide = blind;
   const off = live ? live.angle - k.target : 0;
@@ -127,7 +130,7 @@ function drawLive() {
   $('live').dataset.s = on && !hide ? live.state : '';
   $('liveSide').textContent = live?.side ? SIDE[live.side] : '';
   $('liveNum').textContent = hide ? '?' : live ? `${shown = steady(shown, Math.min(99, live.angle))}°` : '–';
-  $('liveSay').textContent = gone ? (source ? 'Suche den Sensor' : 'Sensor weg, tipp auf Fertig') : paused ? 'Pause' : !on ? 'Bereit für den nächsten Zug' : hide ? 'Winkel nach Gefühl halten' : SAY[live.state];
+  $('liveSay').textContent = gone ? (source ? 'Looking for the sensor' : 'Sensor gone, tap Done') : paused ? 'Paused' : !on ? 'Ready for the next stroke' : hide ? 'Hold the angle by feel' : SAY[live.state];
   liveDial.draw({ angle: hide || !live ? null : live.angle, side: live?.side ?? 'A', band: hide ? null : [k.target - set.tol, k.target + set.tol] });
   const { A, B } = session.sides, b = balance(A.inBand, B.inBand);
   $('liveClock').textContent = clock(A.time + B.time);
@@ -135,15 +138,15 @@ function drawLive() {
   const catchUp = b.behind && b.behind === live?.side;
   if (wasBehind && !b.behind && live?.side === wasBehind && set.sound && !hide) even();
   wasBehind = b.behind;
-  $('hint').textContent = catchUp && !hide && !paused ? `Noch ${clock(b.seconds)} bis beide Seiten gleich sind` : '';
+  $('hint').textContent = catchUp && !hide && !paused ? `${clock(b.seconds)} more until both sides are even` : '';
 }
 $('pause').onclick = () => { paused = !paused; if (!paused) session.t = null; tools(); };
 $('mute').onclick = $('soundPick').onclick = () => {
   startSound();
-  sheet(`<h2>Ton</h2><p class="soft">Im Ziel ist es still. Je weiter du abweichst, desto deutlicher wird er: hoch heißt zu steil, tief zu flach.</p>
+  sheet(`<h2>Sound</h2><p class="soft">Silent on target. The further off you are, the stronger it gets: high means too steep, low means too shallow.</p>
   <div class="sounds">${Object.entries(SOUNDS).map(([id, name]) => `<button data-kind="${id}" ${pressed(set.sound && id === set.kind)}>${name}</button>`).join('')}</div>
-  <label class="field">Lautstärke<input id="volume" type="range" min="0.05" max="1" step="0.05" value="${set.volume}"></label>
-  <div class="row"><button data-kind="off" ${pressed(!set.sound)}>Ohne Ton</button><button class="main" data-do="close">Fertig</button></div>`, (b) => {
+  <label class="field">Volume<input id="volume" type="range" min="0.05" max="1" step="0.05" value="${set.volume}"></label>
+  <div class="row"><button data-kind="off" ${pressed(!set.sound)}>No sound</button><button class="main" data-do="close">Done</button></div>`, (b) => {
     set.sound = b.dataset.kind !== 'off'; if (set.sound) set.kind = b.dataset.kind;
     setSound(set.kind, set.volume); set.sound ? tryOut() : stopTry(); keep();
     $('sheetBody').querySelectorAll('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -191,7 +194,7 @@ async function connect() {
   } catch (e) {
     link = 'off'; controls();
     // Closing the browser's own list of devices is not an error.
-    if (e.name !== 'NotFoundError') sheet('<h2>Der Sensor antwortet nicht</h2><p>Drück seine Taste, bis die LED doppelt blinkt. Prüfe dann, ob Bluetooth am Handy an ist, und versuch es noch einmal.</p><div class="row"><button class="main" data-do="retry">Noch einmal verbinden</button></div>', () => { closeSheet(); connect(); });
+    if (e.name !== 'NotFoundError') sheet('<h2>The sensor does not answer</h2><p>Press its button until the LED blinks twice at a time. Then check that Bluetooth is on and try again.</p><div class="row"><button class="main" data-do="retry">Connect again</button></div>', () => { closeSheet(); connect(); });
   }
 }
 
@@ -206,50 +209,50 @@ $('sheet').onclick = (e) => {
 };
 
 const POSE = {
-  flat: '<svg class="pose" viewBox="0 0 320 170"><rect class="case" x="136" y="20" width="48" height="112" rx="6"/><path class="arrow" d="M160 74V34M148 46l12-12 12 12"/><text x="160" y="160" text-anchor="middle">Du sitzt hier</text></svg>',
-  lift: '<svg class="pose" viewBox="0 0 320 170"><path class="arrow" style="stroke:var(--line)" d="M50 140H270"/><g transform="rotate(30 226 138)"><rect class="case" x="126" y="114" width="100" height="24" rx="5"/></g><path class="go" d="M112 132V74M102 84l10-10 10 10"/><text x="112" y="160" text-anchor="middle">Linke Längsseite</text></svg>',
-  back: '<svg class="pose" viewBox="0 0 320 170"><rect class="case" x="136" y="20" width="48" height="112" rx="6"/><path class="arrow" d="M160 78V118M148 106l12 12 12-12"/><path class="go" d="M206 44a50 50 0 0 1 0 64M196 102l10 7 6-11"/><text x="160" y="160" text-anchor="middle">Du sitzt hier</text></svg>',
+  flat: '<svg class="pose" viewBox="0 0 320 170"><rect class="case" x="136" y="20" width="48" height="112" rx="6"/><path class="arrow" d="M160 74V34M148 46l12-12 12 12"/><text x="160" y="160" text-anchor="middle">You sit here</text></svg>',
+  lift: '<svg class="pose" viewBox="0 0 320 170"><path class="arrow" style="stroke:var(--line)" d="M50 140H270"/><g transform="rotate(30 226 138)"><rect class="case" x="126" y="114" width="100" height="24" rx="5"/></g><path class="go" d="M112 132V74M102 84l10-10 10 10"/><text x="112" y="160" text-anchor="middle">Left long side</text></svg>',
+  back: '<svg class="pose" viewBox="0 0 320 170"><rect class="case" x="136" y="20" width="48" height="112" rx="6"/><path class="arrow" d="M160 78V118M148 106l12 12 12-12"/><path class="go" d="M206 44a50 50 0 0 1 0 64M196 102l10 7 6-11"/><text x="160" y="160" text-anchor="middle">You sit here</text></svg>',
 };
-const seek = '<div class="progress"><i></i></div><p class="soft" role="status">Ich warte, bis der Sensor ruhig liegt.</p>';
+const seek = '<div class="progress"><i></i></div><p class="soft" role="status">Waiting for the sensor to be still.</p>';
 /** Learns how the chip sits in the housing and its own error, once per device. */
 function setup() {
   const chip = (s) => ({ roll: s.roll, pitch: s.pitch, ax: 0, ay: 0 });
   let flat = null, lifted = null;
   const step = (n, title, text, pose, read) => {
-    sheet(`<h2>${title}</h2><p>${text}</p>${POSE[pose]}<div class="row"><button class="main" data-do="go">Liegt so</button><button data-do="close">Später</button></div><p class="soft">Schritt ${n} von 4. Das ist nur einmal nötig.</p>`, () => {
+    sheet(`<h2>${title}</h2><p>${text}</p>${POSE[pose]}<div class="row"><button class="main" data-do="go">It’s in place</button><button data-do="close">Later</button></div><p class="soft">Step ${n} of 4. You only need to do this once.</p>`, () => {
       $('sheetBody').querySelector('.row').outerHTML = seek; readPose(read);
     });
   };
-  const one = () => step(1, 'Sensor flach hinlegen', 'Leg ihn auf einen ebenen Tisch. Der Pfeil zeigt von dir weg.', 'flat', (s) => { flat = chip(s); two(); });
-  const two = (again) => step(2, again ? 'Das war nicht eindeutig' : 'Linke Längsseite anheben', 'Kipp den Sensor etwa 30° nach rechts, der Pfeil zeigt weiter von dir weg. Tipp auf den Knopf und halt ihn still.', 'lift', (s) => {
+  const one = () => step(1, 'Lay the sensor flat', 'Put it on a level table. The arrow points away from you.', 'flat', (s) => { flat = chip(s); two(); });
+  const two = (again) => step(2, again ? 'That was not clear' : 'Lift the left long side', 'Tilt the sensor about 30° to the right, with the arrow still pointing away from you. Tap the button and hold it still.', 'lift', (s) => {
     lifted = chip(s);
     const m = findMount(flat, lifted);
     if (m) { set.mount = m; three(); } else two(true);
   });
-  const three = () => step(3, 'Umdrehen', 'Leg ihn wieder flach an dieselbe Stelle, jetzt zeigt der Pfeil zu dir. So trenne ich seinen eigenen Fehler von der Neigung des Tischs.', 'back', (s) => {
+  const three = () => step(3, 'Turn it around', 'Lay it flat in the same spot again, now with the arrow pointing at you. This separates the sensor’s own error from the tilt of the table.', 'back', (s) => {
     const a = orient(flat, set.mount).roll, b = orient(chip(s), set.mount).roll;
     set.offset = wrap180(a + wrap180(b - a) / 2); keep(); four();
   });
-  const four = () => sheet(`<h2>Wie wechselst du die Seite?</h2><p>Das brauche ich, um einen schief liegenden Stein auf beiden Seiten richtig herauszurechnen.</p>
-    <div class="row"><button data-turn="0">Ich dreh das Messer um, die Spitze zeigt in dieselbe Richtung</button><button data-turn="1">Ich wechsle die Hand, die Spitze zeigt danach andersherum</button></div><p class="soft">Schritt 4 von 4. Du kannst es später beim Sensor ändern.</p>`, (b) => { set.turns = b.dataset.turn === '1'; zero = null; keep(); closeSheet(); });
+  const four = () => sheet(`<h2>How do you change sides?</h2><p>The app needs this to correct for a tilted stone on both sides.</p>
+    <div class="row"><button data-turn="0">I flip the knife, the tip keeps pointing the same way</button><button data-turn="1">I switch hands, the tip then points the other way</button></div><p class="soft">Step 4 of 4. You can change it later under Sensor.</p>`, (b) => { set.turns = b.dataset.turn === '1'; zero = null; keep(); closeSheet(); });
   one();
 }
 
 $('link').onclick = () => {
   const can = sensor.supported(), on = source === 'sensor';
   sheet(`<h2>Sensor</h2>
-  <p class="soft">${on ? `${link === 'lost' ? 'Wird gesucht' : 'Verbunden'}${battery === null ? '' : `, Akku ${battery} %${battery <= 15 ? ', bitte laden' : ''}`}${version ? `, Firmware ${esc(version)}` : ''}.`
-    : can ? 'Drück die Taste am Sensor, bis die LED doppelt blinkt. Dann verbinden.'
-    : /iPad|iPhone/.test(navigator.userAgent) ? 'Safari kann kein Bluetooth. Öffne die App auf dem iPhone im Browser Bluefy.'
-    : 'Dieser Browser erlaubt hier kein Bluetooth. Öffne die App in Chrome über ihre eigene https-Adresse.'}</p>
-  <div class="row">${can ? `<button class="main" data-do="${on ? 'drop' : 'connect'}">${on ? 'Trennen' : 'Sensor verbinden'}</button>` : ''}
-  ${source !== 'demo' && !on ? '<button data-do="demo">Ohne Sensor ausprobieren</button>' : ''}${on && link === 'on' ? '<button data-do="setup">Neu einrichten</button>' : ''}</div>
-  ${set.mount ? `<label class="switch"><input type="checkbox" id="turns"${set.turns ? ' checked' : ''}><span><b>Spitze dreht sich beim Seitenwechsel</b>An, wenn du die Hand wechselst. Danach neu nullen.</span></label>` : ''}
-  <div class="item"><h3>Daten</h3><p class="soft">Alles bleibt auf diesem Gerät.</p><div class="row"><button data-do="csv">Verlauf als CSV</button><button data-do="backup">Sicherung speichern</button><button data-do="restore">Sicherung laden</button></div><p id="dataNote" role="status"></p></div>
-  <div class="row"><button data-do="close">Schließen</button></div>`, (b) => {
+  <p class="soft">${on ? `${link === 'lost' ? 'Searching' : 'Connected'}${battery === null ? '' : `, battery ${battery}%${battery <= 15 ? ', please charge' : ''}`}${version ? `, firmware ${esc(version)}` : ''}.`
+    : can ? 'Press the button on the sensor until the LED blinks twice at a time. Then connect.'
+    : /iPad|iPhone/.test(navigator.userAgent) ? 'Safari has no Bluetooth for web apps. On an iPhone, open the app in the Bluefy browser.'
+    : 'This browser does not allow Bluetooth here. Open the app in Chrome at its own https address.'}</p>
+  <div class="row">${can ? `<button class="main" data-do="${on ? 'drop' : 'connect'}">${on ? 'Disconnect' : 'Connect sensor'}</button>` : ''}
+  ${source !== 'demo' && !on ? '<button data-do="demo">Try without a sensor</button>' : ''}${on && link === 'on' ? '<button data-do="setup">Set up again</button>' : ''}</div>
+  ${set.mount ? `<label class="switch"><input type="checkbox" id="turns"${set.turns ? ' checked' : ''}><span><b>Tip turns when I change sides</b>On if you switch hands. Zero again afterwards.</span></label>` : ''}
+  <div class="item"><h3>Data</h3><p class="soft">Everything stays on this device.</p><div class="row"><button data-do="csv">History as CSV</button><button data-do="backup">Save backup</button><button data-do="restore">Load backup</button></div><p id="dataNote" role="status"></p></div>
+  <div class="row"><button data-do="close">Close</button></div>`, (b) => {
     const what = b.dataset.do;
-    if (what === 'csv') download('schleifwinkel.csv', csv());
-    else if (what === 'backup') download('schleifwinkel-sicherung.json', JSON.stringify({ app: 'schleifwinkel', knives, log, set }));
+    if (what === 'csv') download('edge-angle.csv', csv());
+    else if (what === 'backup') download('edge-angle-backup.json', JSON.stringify({ app: 'schleifwinkel', knives, log, set }));
     else if (what === 'restore') restore();
     else if (what === 'setup') setup();
     else { closeSheet(); if (what === 'drop') drop?.(); if (what === 'connect') connect(); if (what === 'demo') demo(); }
@@ -259,15 +262,18 @@ $('link').onclick = () => {
 
 function download(name, text) {
   const a = document.createElement('a');
-  // The mark at the start makes Excel read the umlauts correctly.
+  // The mark at the start makes Excel read ° and accents correctly.
   a.href = URL.createObjectURL(new Blob([name.endsWith('.csv') ? '\ufeff' : '', text], { type: 'text/plain' }));
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function csv() {
   // A leading = + - @ would run as a formula in a spreadsheet.
   const cell = (s) => `"${String(s).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = log.map((r) => [new Date(r.at).toLocaleString('de-DE'), cell(r.knife), de(r.target), de(r.tolerance), de(r.mean, 2), de(r.spread, 2), de(100 * r.inBand, 0), Math.round(r.A.time), Math.round(r.B.time), r.A.strokes, r.B.strokes, r.demo ? 'ja' : 'nein']);
-  return ['Datum;Messer;Ziel °;Toleranz °;Mittel °;Streuung °;Im Ziel %;Links s;Rechts s;Striche links;Striche rechts;Demo', ...rows.map((r) => r.join(';'))].join('\r\n');
+  // Spreadsheets expect the device's own decimal mark, and a separator that differs from it.
+  const comma = (1.1).toLocaleString().includes(','), sep = comma ? ';' : ',';
+  const n = (x, d = 1) => (comma ? dec(x, d).replace('.', ',') : dec(x, d));
+  const rows = log.map((r) => [cell(new Date(r.at).toLocaleString()), cell(r.knife), n(r.target), n(r.tolerance), n(r.mean, 2), n(r.spread, 2), n(100 * r.inBand, 0), Math.round(r.A.time), Math.round(r.B.time), r.A.strokes, r.B.strokes, r.demo ? 'yes' : 'no']);
+  return [['Date', 'Knife', 'Target °', 'Tolerance °', 'Average °', 'Spread °', 'On target %', 'Left s', 'Right s', 'Strokes left', 'Strokes right', 'Demo'], ...rows].map((r) => r.join(sep)).join('\r\n');
 }
 function restore() {
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json';
@@ -278,9 +284,9 @@ function restore() {
       const num = Number.isFinite;
       if (d.app !== 'schleifwinkel' || !d.knives?.length || !Array.isArray(d.log)) throw new Error('foreign file');
       if (!d.knives.every((k) => k.id && k.name && num(k.target) && num(k.wedge)) || !d.log.every((r) => num(r.at) && num(r.mean) && num(r.target) && r.A && r.B && r.bins)) throw new Error('damaged');
-      knives = d.knives; log = d.log; Object.assign(set, d.set); keepKnives(); save('sw-log', log); keep(); setSound(set.kind, set.volume); controls(); show(tab);
-      say(`Geladen: ${knives.length} Messer und ${log.length} Sitzungen.`);
-    } catch { say('Diese Datei ist keine Sicherung aus dieser App. Es wurde nichts geändert.'); }
+      knives = english(d.knives, 'name'); log = english(d.log, 'knife'); Object.assign(set, d.set); keepKnives(); save('sw-log', log); keep(); setSound(set.kind, set.volume); controls(); show(tab);
+      say(`Loaded: ${knives.length} ${knives.length === 1 ? 'knife' : 'knives'} and ${log.length} ${log.length === 1 ? 'session' : 'sessions'}.`);
+    } catch { say('This file is not a backup from this app. Nothing was changed.'); }
   };
   input.click();
 }
@@ -288,24 +294,24 @@ function restore() {
 // ---- report ----
 function report(r) {
   const box = $('report');
-  if (r.time < 1) { box.innerHTML = '<h2>Zu kurz für einen Bericht</h2><p class="soft">Zieh das Messer auf jeder Seite ein paar Mal über den Stein.</p><button class="main" data-back="grind">Zurück zum Schleifen</button>'; return; }
+  if (r.time < 1) { box.innerHTML = '<h2>Too short for a report</h2><p class="soft">Draw the knife over the stone a few times on each side.</p><button class="main" data-back="grind">Back to sharpening</button>'; return; }
   const off = r.mean - r.target, lo = r.target - 8, steps = Array.from({ length: 33 }, (_, i) => lo + i / 2);
   const max = Math.max(0.01, ...steps.map((a) => r.bins[a] || 0));
-  const side = (s) => `<tr><td>${SIDE[s]}</td><td>${pct(r[s].inBand)}</td><td>${r[s].time ? `${de(r[s].mean)}°` : '–'}</td><td>${r[s].strokes}</td></tr>`;
+  const side = (s) => `<tr><td>${SIDE[s]}</td><td>${pct(r[s].inBand)}</td><td>${r[s].time ? `${dec(r[s].mean)}°` : '–'}</td><td>${r[s].strokes}</td></tr>`;
   const b = balance(r.A.time * r.A.inBand, r.B.time * r.B.inBand);
-  box.innerHTML = `<h2>${Math.abs(off) < 0.3 ? `Im Mittel genau auf ${deg(r.target)}` : `Im Mittel ${de(Math.abs(off))}° zu ${off > 0 ? 'steil' : 'flach'}`}</h2>
-  <p class="soft">${esc(r.knife)}, Ziel ${deg(r.target)}, ${day(r.at)}${r.blind ? ', Blindtest' : ''}${r.demo ? ', Demo' : ''}</p>
-  <div class="facts"><span><b>${pct(r.inBand)}</b>im Ziel</span><span><b>± ${de(r.spread)}°</b>Streuung</span><span><b>${clock(r.time)}</b>Schleifzeit</span></div>
-  <h3>${b.behind ? `${SIDE[b.behind]} hat ${clock(b.seconds)} weniger bekommen` : 'Beide Seiten sind ausgeglichen'}</h3>
-  ${edgePicture(r.A.time * r.A.inBand, r.B.time * r.B.inBand)}<div class="legend"><span><b>${clock(r.A.time * r.A.inBand)}</b>links im Ziel</span><span><b>${clock(r.B.time * r.B.inBand)}</b>rechts im Ziel</span></div>
-  <table><tr><th></th><th>Im Ziel</th><th>Mittel</th><th>Striche</th></tr>${side('A')}${side('B')}</table>
-  <div class="item"><h3>So lange lag jeder Winkel an</h3><div class="hist" role="img" aria-label="Verteilung der Winkel um das Ziel">${steps.map((a) => `<i class="${Math.abs(a - r.target) <= r.tolerance ? 'in' : ''}" style="height:${(100 * (r.bins[a] || 0)) / max}%"></i>`).join('')}</div>
-  <div class="axis"><span>${deg(lo)}</span><span>Ziel ${deg(r.target)}</span><span>${deg(lo + 16)}</span></div></div>
-  <div class="row"><button class="main" data-back="grind">Weiter schleifen</button><button data-back="log">Zum Verlauf</button><button data-drop="${r.at}">Löschen</button></div>`;
+  box.innerHTML = `<h2>${Math.abs(off) < 0.3 ? `Right on ${deg(r.target)} on average` : `${dec(Math.abs(off))}° too ${off > 0 ? 'steep' : 'shallow'} on average`}</h2>
+  <p class="soft">${esc(r.knife)}, target ${deg(r.target)}, ${day(r.at)}${r.blind ? ', blind test' : ''}${r.demo ? ', demo' : ''}</p>
+  <div class="facts"><span><b>${pct(r.inBand)}</b>on target</span><span><b>± ${dec(r.spread)}°</b>spread</span><span><b>${clock(r.time)}</b>sharpening time</span></div>
+  <h3>${b.behind ? `${SIDE[b.behind]} got ${clock(b.seconds)} less` : 'Both sides are even'}</h3>
+  ${edgePicture(r.A.time * r.A.inBand, r.B.time * r.B.inBand)}<div class="legend"><span><b>${clock(r.A.time * r.A.inBand)}</b>left on target</span><span><b>${clock(r.B.time * r.B.inBand)}</b>right on target</span></div>
+  <table><tr><th></th><th>On target</th><th>Average</th><th>Strokes</th></tr>${side('A')}${side('B')}</table>
+  <div class="item"><h3>Time spent at each angle</h3><div class="hist" role="img" aria-label="Distribution of angles around the target">${steps.map((a) => `<i class="${Math.abs(a - r.target) <= r.tolerance ? 'in' : ''}" style="height:${(100 * (r.bins[a] || 0)) / max}%"></i>`).join('')}</div>
+  <div class="axis"><span>${deg(lo)}</span><span>Target ${deg(r.target)}</span><span>${deg(lo + 16)}</span></div></div>
+  <div class="row"><button class="main" data-back="grind">Keep sharpening</button><button data-back="log">To history</button><button data-drop="${r.at}">Delete</button></div>`;
 }
 $('report').onclick = (e) => {
   const { back, drop: at } = e.target.dataset;
-  if (at && e.target.textContent === 'Löschen') { e.target.textContent = 'Wirklich löschen'; return; }
+  if (at && e.target.textContent === 'Delete') { e.target.textContent = 'Really delete'; return; }
   if (at) { log = log.filter((r) => String(r.at) !== at); save('sw-log', log); show('log'); }
   if (back) show(back);
 };
@@ -314,9 +320,9 @@ $('report').onclick = (e) => {
 function knifePage(note) {
   $('knifeList').innerHTML = knives.map((k) => `<div class="item" data-id="${esc(k.id)}"><div class="fields">
     <label>Name<input type="text" data-f="name" maxlength="40" value="${esc(k.name)}"></label>
-    <label>Ziel °<input type="number" inputmode="decimal" data-f="target" min="8" max="35" step="0.5" value="${k.target}"></label>
-    <label>Keil °<input type="number" inputmode="decimal" data-f="wedge" min="0" max="12" step="0.1" value="${k.wedge}"></label></div>
-    <button data-do="wedge">Keil messen</button> <button class="plain" data-do="del"${knives.length < 2 ? ' disabled' : ''}>Entfernen</button>${k.used ? `<p class="soft used">Zuletzt geschliffen am ${day(k.used)}</p>` : ''}<p role="status">${note?.id === k.id ? esc(note.text) : ''}</p></div>`).join('');
+    <label>Target °<input type="number" inputmode="decimal" data-f="target" min="8" max="35" step="0.5" value="${k.target}"></label>
+    <label>Wedge °<input type="number" inputmode="decimal" data-f="wedge" min="0" max="12" step="0.1" value="${k.wedge}"></label></div>
+    <button data-do="wedge">Measure wedge</button> <button class="plain" data-do="del"${knives.length < 2 ? ' disabled' : ''}>Remove</button>${k.used ? `<p class="soft used">Last sharpened on ${day(k.used)}</p>` : ''}<p role="status">${note?.id === k.id ? esc(note.text) : ''}</p></div>`).join('');
 }
 $('knifeList').onchange = (e) => {
   const k = knives.find((x) => x.id === e.target.closest('[data-id]').dataset.id), f = e.target.dataset.f;
@@ -328,33 +334,33 @@ $('knifeList').onclick = (e) => {
   const what = e.target.dataset.do; if (!what) return;
   const k = knives.find((x) => x.id === e.target.closest('[data-id]').dataset.id), say = (text) => knifePage({ id: k.id, text });
   if (what === 'del') {
-    if (e.target.textContent === 'Entfernen') { e.target.textContent = 'Wirklich entfernen'; return; }
+    if (e.target.textContent === 'Remove') { e.target.textContent = 'Really remove'; return; }
     knives = knives.filter((x) => x !== k); keepKnives(); controls(); knifePage(); return;
   }
-  if (!source || zero === null) return say('Verbinde zuerst den Sensor und nulle ihn auf dem Stein, unter „Schleifen“.');
-  sim.wedge = k.wedge; say('Leg die Klinge mit dem Sensor flach auf den Stein und lass sie liegen …');
+  if (!source || zero === null) return say('First connect the sensor and zero it on the stone, under “Sharpen”.');
+  sim.wedge = k.wedge; say('Lay the blade with the sensor flat on the stone and leave it there …');
   readRoll('flat', (v) => {
     const w = Math.round(edgeAngle(v, zero).angle * 10) / 10; sim.setPose('rest');
     if (w <= 12) { k.wedge = w; keepKnives(); }
-    controls(); if (tab === 'knifePage') say(w <= 12 ? `Gemessen: ${de(w)}°. Die Hälfte davon zieht die App ab.` : `${de(w)}° ist zu viel für einen Keil. Liegt die Klinge flach?`);
+    controls(); if (tab === 'knifePage') say(w <= 12 ? `Measured: ${dec(w)}°. The app subtracts half of it.` : `${dec(w)}° is too much for a wedge. Is the blade lying flat?`);
   });
 };
-$('addKnife').onclick = () => { knives.push({ id: `k${Date.now()}`, name: 'Neues Messer', target: 15, wedge: 3 }); keepKnives(); controls(); knifePage(); };
+$('addKnife').onclick = () => { knives.push({ id: `k${Date.now()}`, name: 'New knife', target: 15, wedge: 3 }); keepKnives(); controls(); knifePage(); };
 
 // ---- training ----
 let quiz = null; // { goal, errors }
 const ROUNDS = 5;
 function trainPage() {
   const box = $('trainBody');
-  if (!source || zero === null) { box.innerHTML = '<p class="soft">Die App nennt einen Winkel, du stellst ihn nach Gefühl ein. Danach siehst du, wie weit du daneben lagst. Verbinde dafür den Sensor und nulle ihn auf dem Stein.</p><button class="main" data-do="grind">Zum Nullen</button>'; return; }
-  if (!quiz) { box.innerHTML = `<p class="soft">${ROUNDS} Winkel nach Gefühl. Setz das Messer auf den Stein, stell den genannten Winkel ein und halt still.</p><button class="main" data-do="start">Übung starten</button>`; return; }
+  if (!source || zero === null) { box.innerHTML = '<p class="soft">The app names an angle and you set it by feel. Then you see how far off you were. Connect the sensor and zero it on the stone first.</p><button class="main" data-do="grind">Go to zeroing</button>'; return; }
+  if (!quiz) { box.innerHTML = `<p class="soft">${ROUNDS} angles by feel. Put the knife on the stone, set the angle you are given and hold still.</p><button class="main" data-do="start">Start practice</button>`; return; }
   if (quiz.errors.length === ROUNDS && !quiz.shown) {
     const mean = quiz.errors.reduce((a, b) => a + Math.abs(b), 0) / ROUNDS, lean = quiz.errors.reduce((a, b) => a + b, 0) / ROUNDS;
-    box.innerHTML = `<p class="goal">${de(mean)}°</p><h3>So weit lagst du im Schnitt daneben</h3><p class="soft">${Math.abs(lean) < 0.5 ? 'Mal zu steil, mal zu flach, ohne klare Neigung.' : `Du hältst eher zu ${lean > 0 ? 'steil' : 'flach'}, im Mittel um ${de(Math.abs(lean))}°.`}</p><button class="main" data-do="start">Noch einmal</button>`; return;
+    box.innerHTML = `<p class="goal">${dec(mean)}°</p><h3>That is how far off you were on average</h3><p class="soft">${Math.abs(lean) < 0.5 ? 'Sometimes too steep, sometimes too shallow, with no clear tendency.' : `You tend to hold it too ${lean > 0 ? 'steep' : 'shallow'}, by ${dec(Math.abs(lean))}° on average.`}</p><button class="main" data-do="start">Again</button>`; return;
   }
   box.innerHTML = quiz.shown
-    ? `<p class="goal">${de(quiz.shown)}°</p><h3>${judge(quiz.shown, quiz.goal, 1) === 'on' ? 'Getroffen' : `${de(Math.abs(quiz.shown - quiz.goal))}° zu ${quiz.shown > quiz.goal ? 'steil' : 'flach'}`}, gefragt waren ${quiz.goal}°</h3><button class="main" data-do="next">${quiz.errors.length === ROUNDS ? 'Ergebnis ansehen' : 'Nächster Winkel'}</button>`
-    : `<p class="soft">Winkel ${quiz.errors.length + 1} von ${ROUNDS}</p><p class="goal">${quiz.goal}°</p>${source === 'demo' ? '<label class="field">Simuliertes Messer heben und senken<input id="simHand" type="range" min="5" max="30" step="0.1" value="5"></label>' : ''}${waiting ? seek : '<button class="main" data-do="hold">Ich halte den Winkel</button>'}`;
+    ? `<p class="goal">${dec(quiz.shown)}°</p><h3>${judge(quiz.shown, quiz.goal, 1) === 'on' ? 'Spot on' : `${dec(Math.abs(quiz.shown - quiz.goal))}° too ${quiz.shown > quiz.goal ? 'steep' : 'shallow'}`}, the goal was ${quiz.goal}°</h3><button class="main" data-do="next">${quiz.errors.length === ROUNDS ? 'See result' : 'Next angle'}</button>`
+    : `<p class="soft">Angle ${quiz.errors.length + 1} of ${ROUNDS}</p><p class="goal">${quiz.goal}°</p>${source === 'demo' ? '<label class="field">Raise and lower the simulated knife<input id="simHand" type="range" min="5" max="30" step="0.1" value="5"></label>' : ''}${waiting ? seek : '<button class="main" data-do="hold">I’m holding the angle</button>'}`;
 }
 $('trainBody').oninput = (e) => { if (e.target.id === 'simHand') sim.manual = Number(e.target.value); };
 $('trainBody').onclick = (e) => {
@@ -371,11 +377,11 @@ $('trainBody').onclick = (e) => {
 
 // ---- history ----
 function logPage() {
-  if (!log.length) { $('logBody').innerHTML = '<p class="soft">Nach dem ersten Schleifen steht hier jede Sitzung mit ihrem Bericht.</p>'; return; }
+  if (!log.length) { $('logBody').innerHTML = '<p class="soft">After your first sharpening, every session shows up here with its report.</p>'; return; }
   const real = log.filter((r) => !r.demo), recent = (real.length ? real : log).slice(0, 24).reverse(); const shownLog = log.slice(0, 60);
-  $('logBody').innerHTML = `<h3 class="label">Anteil im Ziel, letzte ${recent.length === 1 ? 'Sitzung' : `${recent.length} Sitzungen`}</h3>
+  $('logBody').innerHTML = `<h3 class="label">Time on target, last ${recent.length === 1 ? 'session' : `${recent.length} sessions`}</h3>
   <div class="trend">${recent.map((r) => `<button data-at="${r.at}" style="--h:${Math.max(4, 100 * r.inBand)}%" aria-label="${esc(r.knife)}, ${day(r.at)}: ${pct(r.inBand)}"></button>`).join('')}</div>
-  <div class="axis"><span>älter</span><span>zuletzt</span></div><div class="sessions">${shownLog.map((r) => `<button class="open" data-at="${r.at}"><span><b>${esc(r.knife)}${r.demo ? ' (Demo)' : ''}</b><small>${day(r.at)}, ${clock(r.time)}, Ziel ${deg(r.target)}, im Mittel ${de(r.mean)}°</small></span><strong>${pct(r.inBand)}</strong></button>`).join('')}</div>`;
+  <div class="axis"><span>older</span><span>latest</span></div><div class="sessions">${shownLog.map((r) => `<button class="open" data-at="${r.at}"><span><b>${esc(r.knife)}${r.demo ? ' (demo)' : ''}</b><small>${day(r.at)}, ${clock(r.time)}, target ${deg(r.target)}, average ${dec(r.mean)}°</small></span><strong>${pct(r.inBand)}</strong></button>`).join('')}</div>`;
 }
 $('logBody').onclick = (e) => { const b = e.target.closest('[data-at]'); if (b) { report(log.find((r) => String(r.at) === b.dataset.at)); show('report'); } };
 
