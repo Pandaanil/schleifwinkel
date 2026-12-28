@@ -1,4 +1,4 @@
-# Edge Angle, the Schleifwinkel app
+# Tilty
 
 Status: 2026-12-27 · tested in desktop Chrome with a simulated sensor and a simulated Bluetooth link, **never with the real sensor**.
 **Next:** connect the real board, then sharpen with it and check stroke count, change of side and sound.

@@ -1,6 +1,6 @@
 {
-  "name": "Edge Angle",
-  "short_name": "Edge Angle",
+  "name": "Tilty",
+  "short_name": "Tilty",
   "description": "Live angle while you sharpen a knife",
   "lang": "en",
   "start_url": "./",

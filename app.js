@@ -251,8 +251,8 @@ $('link').onclick = () => {
   <div class="item"><h3>Data</h3><p class="soft">Everything stays on this device.</p><div class="row"><button data-do="csv">History as CSV</button><button data-do="backup">Save backup</button><button data-do="restore">Load backup</button></div><p id="dataNote" role="status"></p></div>
   <div class="row"><button data-do="close">Close</button></div>`, (b) => {
     const what = b.dataset.do;
-    if (what === 'csv') download('edge-angle.csv', csv());
-    else if (what === 'backup') download('edge-angle-backup.json', JSON.stringify({ app: 'schleifwinkel', knives, log, set }));
+    if (what === 'csv') download('tilty.csv', csv());
+    else if (what === 'backup') download('tilty-backup.json', JSON.stringify({ app: 'schleifwinkel', knives, log, set }));
     else if (what === 'restore') restore();
     else if (what === 'setup') setup();
     else { closeSheet(); if (what === 'drop') drop?.(); if (what === 'connect') connect(); if (what === 'demo') demo(); }
