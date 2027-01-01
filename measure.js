@@ -50,10 +50,10 @@ export class Measure {
   }
 
   draw() {
-    const { source, link } = this.app.state();
-    if (!source || !this.up || (source === 'sensor' && link !== 'on')) {
+    const { source, link, problem } = this.app.state();
+    if (!source || problem || !this.up || (source === 'sensor' && link !== 'on')) {
       this.since = null; this.said = false; this.smooth = new Smoother(); this.up = null;
-      this.show('', !source ? 'Connect the sensor, or try it without one.' : link === 'lost' ? 'Connection lost. Looking for the sensor.' : 'Waiting for the sensor.', []);
+      this.show('', !source ? 'Connect the sensor, or try it without one.' : link === 'lost' ? 'Connection lost. Looking for the sensor.' : problem ?? 'Waiting for the sensor.', []);
       this.mode === 'level' ? this.vial(0, 0, false, true) : this.wedge(null);
     } else this.mode === 'level' ? this.drawLevel() : this.drawAngle();
   }

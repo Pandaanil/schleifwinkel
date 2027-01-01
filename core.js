@@ -249,6 +249,19 @@ export function parseFrame(view) {
   });
 }
 
+/** Sent instead of a motion frame while the motion chip fails: 0xFB, reason, chip id. Firmware 1.1 and later. */
+export function parseFault(view) {
+  if (view.byteLength < 3 || view.getUint8(0) !== 0xfb) return null;
+  return { reason: view.getUint8(1), id: view.getUint8(2) };
+}
+const REASON = { 1: 'it does not answer', 2: 'it is an unknown type', 3: 'it refuses its settings', 4: 'it stopped sending' };
+
+/** Why a connected sensor gives no readings, or null if it does. quiet: seconds since the last one. */
+export function trouble(fault, quiet) {
+  if (fault) return `The motion chip is not working: ${REASON[fault.reason] ?? 'unknown reason'} (code ${fault.reason}-${fault.id.toString(16)}). The sensor keeps trying. If this stays, unplug it and plug it in again.`;
+  return quiet > 2 ? 'Connected, but the sensor sends no readings. If its light blinks fast, its motion chip is not working.' : null;
+}
+
 const SIM_BIAS = [0.021, -0.014]; // g, a plausible chip
 /** Simulated poses for Measure: [roll, pitch] after so many seconds. */
 const MEASURING = {

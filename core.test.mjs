@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strength, interval, SOUNDS } from './sound.js';
-import { wrap180, edgeAngle, judge, StillReader, StrokeCounter, Session, parseFrame, Simulator, orient, findMount, PoseReader, zeroFor, balance, steady, upOf, unbias, findBias, upward, between, levelOf, perMetre, RestReader, Smoother } from './core.js';
+import { wrap180, edgeAngle, judge, StillReader, StrokeCounter, Session, parseFrame, Simulator, orient, findMount, PoseReader, zeroFor, balance, steady, upOf, unbias, findBias, upward, between, levelOf, perMetre, RestReader, Smoother, parseFault, trouble } from './core.js';
 
 const rng = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} is not within ${e} of ${b}`);
@@ -117,6 +117,16 @@ test('change of side: reported once, and not while the sensor is being moved ove
     if (s.push(t, { roll, pitch: 0, ay: 0 }).changed) changes.push([Math.round(t), s.side]);
   }
   assert.deepEqual(changes, [[1, 'A'], [8, 'B']]);
+});
+
+test('parseFault and trouble: say why there are no readings', () => {
+  const fault = parseFault(new DataView(Uint8Array.of(0xfb, 2, 0x6c).buffer));
+  assert.deepEqual(fault, { reason: 2, id: 0x6c });
+  assert.match(trouble(fault, 0), /unknown type \(code 2-6c\)/);
+  assert.equal(parseFault(new DataView(Uint8Array.of(0xfa, 0, 0, 0).buffer)), null);
+  assert.equal(parseFrame(new DataView(Uint8Array.of(0xfb, 1, 0, 0).buffer)), null);
+  assert.equal(trouble(null, 1), null);
+  assert.match(trouble(null, 3), /no readings/);
 });
 
 test('parseFrame: reads samples and rejects short or foreign data', () => {

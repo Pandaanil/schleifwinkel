@@ -1,4 +1,4 @@
-import { edgeAngle, zeroFor, StillReader, PoseReader, Session, Simulator, orient, findMount, balance, wrap180, judge, steady, RestReader } from './core.js';
+import { edgeAngle, zeroFor, StillReader, PoseReader, Session, Simulator, orient, findMount, balance, wrap180, judge, steady, RestReader, trouble } from './core.js';
 import * as sensor from './sensor.js';
 import { SOUNDS, startSound, setSound, tone, tryOut, stopTry, chime, even, alarm } from './sound.js';
 import { Dial, edgePicture } from './dial.js';
@@ -36,6 +36,7 @@ const sim = new Simulator();
 let source = null; // null, 'demo' or 'sensor'
 let link = 'off', battery = null, version = null, drop = null;
 let last = null, zero = null, dirty = true;
+let fault = null, heardAt = 0, problem = null; // why a connected sensor gives no readings
 let session = null, live = null, shown = null, wasBehind = null, paused = false, blind = false, startedAt = 0;
 let tab = 'grind';
 let waiting = null; // { reader, done } while a pose is being read
@@ -62,6 +63,10 @@ function tick(now) {
   debt = source === 'demo' ? debt + Math.min(0.1, (now - prev) / 1000) : 0;
   prev = now;
   for (; debt >= 1 / 52; debt -= 1 / 52) sample(sim.t, sim.next(1 / 52));
+  const stuck = source === 'sensor' && link === 'on' ? trouble(fault, (now - heardAt) / 1000) : null;
+  if (stuck !== problem) { problem = stuck; dirty = true; }
+  const note = $('seekNote'), text = problem ?? STILL;
+  if (note && note.textContent !== text) note.textContent = text;
   if (dirty) { dirty = false; session ? drawLive() : tab === 'measure' ? measure.draw() : drawIdle(); }
   requestAnimationFrame(tick);
 }
@@ -76,6 +81,7 @@ function drawIdle() {
   $('num').textContent = e && zero ? `${shown = steady(shown, Math.min(99, e.angle))}°` : '';
   $('say').textContent = !source ? 'Connect the sensor, or try the app without it.'
     : link === 'lost' && source === 'sensor' ? 'Connection lost. Looking for the sensor. Press its button in case it is asleep.'
+    : problem ? problem
     : waiting ? 'Keep it still …'
     : zero === null ? 'Lay the sensor on the wet stone. The arrow points to where the tip of the knife will be.'
     : 'Zeroed. Put the sensor on the blade close to the spine, arrow towards the tip.';
@@ -185,12 +191,13 @@ document.addEventListener('visibilitychange', () => {
 // ---- sensor ----
 async function connect() {
   const events = {
-    onSample: sample,
+    onSample: (t, s) => { fault = null; heardAt = performance.now(); sample(t, s); },
+    onFault: (f) => { fault = f; },
     onBattery: (v) => { battery = v; controls(); },
     onVersion: (v) => { version = v; },
     onState: (s) => {
       if (session && set.sound && link === 'on' && s !== 'on') alarm();
-      link = s;
+      link = s; fault = null; heardAt = performance.now();
       if (s === 'off') { source = null; drop = null; battery = null; version = null; waiting = null; last = null; if (!session) zero = null; measure.reset(); }
       controls();
     },
@@ -223,7 +230,8 @@ const POSE = {
   lift: '<svg class="pose" viewBox="0 0 320 170"><path class="arrow" style="stroke:var(--line)" d="M50 140H270"/><g transform="rotate(30 226 138)"><rect class="case" x="126" y="114" width="100" height="24" rx="5"/></g><path class="go" d="M112 132V74M102 84l10-10 10 10"/><text x="112" y="160" text-anchor="middle">Left long side</text></svg>',
   back: '<svg class="pose" viewBox="0 0 320 170"><rect class="case" x="136" y="20" width="48" height="112" rx="6"/><path class="arrow" d="M160 78V118M148 106l12 12 12-12"/><path class="go" d="M206 44a50 50 0 0 1 0 64M196 102l10 7 6-11"/><text x="160" y="160" text-anchor="middle">You sit here</text></svg>',
 };
-const seek = '<div class="progress"><i></i></div><p class="soft" role="status">Waiting for the sensor to be still.</p>';
+const STILL = 'Waiting for the sensor to be still.';
+const seek = `<div class="progress"><i></i></div><p class="soft" role="status" id="seekNote">${STILL}</p>`;
 /** Learns how the chip sits in the housing and its own error, once per device. */
 function setup() {
   const chip = (s) => ({ roll: s.roll, pitch: s.pitch, ax: 0, ay: 0 });
@@ -399,7 +407,7 @@ $('logBody').onclick = (e) => { const b = e.target.closest('[data-at]'); if (b) 
 const measure = new Measure({
   $, set, keep, sheet, closeSheet, seek, pressed, even,
   start: () => { startSound(); sensor.supported() ? connect() : demo(); }, demo,
-  state: () => ({ source, link }),
+  state: () => ({ source, link, problem }),
   pose: (name) => { if (tab === 'measure') sim.setPose(name); },
   rest: (done) => { waiting = { reader: new RestReader(), pose: true, done }; },
 });
