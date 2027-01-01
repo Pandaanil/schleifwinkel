@@ -1,7 +1,7 @@
 # Tilty
 
-Status: 2026-12-28 · tested in desktop Chrome with a simulated sensor and a simulated Bluetooth link, **never with the real sensor**.
-**Next:** connect the real board, then sharpen with it and check stroke count, change of side and sound.
+Status: 2027-01-01 · tested in desktop Chrome with a simulated sensor and a simulated Bluetooth link, **measuring never confirmed with the real sensor**.
+**Next:** first real board connected but sent no readings (firmware 1.0, fast light); repeat with firmware 1.1, then sharpen with it and check stroke count, change of side and sound.
 
 - `core.js` measuring logic (angle, mounting, zero, sides, strokes, balance, report, frame parser, simulator), no DOM
 - `measure.js` the Measure page: angle gauge, level and their calibration
@@ -21,6 +21,7 @@ How it decides:
 - **Measure, angle:** the angle between two directions of up, so it does not matter which way the sensor tilts. Turning it about the vertical is invisible to gravity.
 - **Measure, calibration:** zeroing does not remove the chip's zero error once the angle gets large, so half a turn on a table finds it once (`findBias`). The firmware learns the third axis.
 - **Measure, level:** lying or hanging it shows both directions, standing it shows how far off plumb the face is. Tenths, calmed over 0.3 s.
+- **No readings:** firmware 1.1 sends the reason (`parseFault`) and the app shows it instead of waiting; after 2 s of silence it says so for any firmware.
 
 `archivo.woff2` is Archivo, copyright the Archivo Project Authors, SIL Open Font License 1.1.
 The motion frame layout follows the MIT-licensed AngleGenie SDK, copyright (c) 2026 Seattle Ultrasonics

@@ -1,6 +1,6 @@
-// Bluetooth link to the self-built sensor. Untested on hardware.
+// Bluetooth link to the self-built sensor. On hardware, only the connection itself is confirmed.
 // These UUIDs are our own; the firmware must use the same ones.
-import { parseFrame } from './core.js';
+import { parseFrame, parseFault } from './core.js';
 
 export const SERVICE = '5d1e0001-6f0b-4c7a-9a42-3be87c21d9f4';
 export const STREAM = '5d1e0002-6f0b-4c7a-9a42-3be87c21d9f4';
@@ -14,7 +14,7 @@ export const supported = () => Boolean(globalThis.navigator?.bluetooth);
  * Asks for a sensor and streams it until disconnect(). A dropped link is picked up again:
  * onState gets 'on', 'lost' (still trying) or 'off' (given up or disconnected).
  */
-export async function connect({ onSample, onBattery, onVersion, onState }, retryFor = RETRY_FOR) {
+export async function connect({ onSample, onFault, onBattery, onVersion, onState }, retryFor = RETRY_FOR) {
   const device = await navigator.bluetooth.requestDevice({
     filters: [{ services: [SERVICE] }], optionalServices: ['battery_service', 'device_information'],
   });
@@ -28,6 +28,8 @@ export async function connect({ onSample, onBattery, onVersion, onState }, retry
     const base = (performance.now() - started) / 1000;
     let ticks = null, last = 0;
     const read = (e) => {
+      const fault = parseFault(e.target.value);
+      if (fault) { onFault(fault); return; }
       for (const s of parseFrame(e.target.value) ?? []) {
         // Unwrap the 16-bit index, so lost frames leave a gap in time.
         ticks = ticks === null ? 0 : ticks + ((s.index - last) & 0xffff);
